@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "脱敏代理",
+    "description": "在每次模型请求前，把敏感清单中的字符串替换为稳定标记（例如 #脱敏#密码-xxxxxxxxxx-#脱敏#），并在助手正文中把标记还原为真实内容。两个文件路径可在 Plugins → 本插件 → desensitize 行 → Configure 中查看和修改；默认是 $DSH_HOME/desensitize/sensitive.txt 与 mapping.json（通常为 ~/.dsh/desensitize/），以仅本人可读的权限创建，清单编辑后约 1 秒生效。本地会话记录、界面与导出保留真实内容；推理内容与工具调用参数中的标记默认保留，可用配置开启还原。 同一 Configure 页还可以开启输入/输出日志（JSONL）。"
+  }
+}

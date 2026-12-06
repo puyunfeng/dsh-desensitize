@@ -1,0 +1,175 @@
+# 脱敏代理（dsh-desensitize）
+
+在**发往模型**的请求上做脱敏：把敏感清单中的字符串替换为稳定标记；在**模型回复**中把标记还原为真实内容。同一内容始终使用同一个标记，重启后也保持一致。
+
+默认清单文件为 `$DSH_HOME/desensitize/sensitive.txt`（通常是 `~/.dsh/desensitize/sensitive.txt`），直接编辑它即可，约 1 秒后生效。
+
+## 安装
+
+从 [Releases](https://github.com/puyunfeng/dsh-desensitize/releases) 下载 `local-dsh-desensitize-<version>.tgz`（同页附 `SHA256SUMS`，用 `shasum -a 256 -c SHA256SUMS` 校验）。分发时使用打包好的 tarball，不需要源码目录：
+
+- **图形界面**：**Plugins → Add plugin**，填 tarball 的绝对路径，例如 `/path/to/local-dsh-desensitize-1.3.4.tgz`。
+- **命令行**：`dsh plugin --profile <profile> add /path/to/local-dsh-desensitize-1.3.4.tgz`；包装好后该 bundle 会被加入这个 profile 的 `dsh.profile.bundles`。
+
+同一 profile 里已经装过同名包时，先移除旧包再安装；替换已加载的包需要重启 DSH。安装后打开 **Plugins**，确认“脱敏代理”一行存在并已启用，再到 **Configure** 检查两个文件路径。
+
+## 工作方式
+
+1. 每次模型调用到达适配器边界（`adapterStream`）时，插件同步改写请求：
+   - 所有消息的文本块与推理块（可配置）、工具调用参数（可配置）中的敏感字符串；
+   - 一次性调用的 `system` 提示词。
+2. 模型回复的分片在交给会话之前被扫描：**助手正文**中的标记替换回真实内容（推理内容与工具调用参数默认不还原，见配置）。
+3. 敏感清单与标记映射是两个文件：
+
+   - **敏感清单**：一行一个必须替换的字符串，支持 `类型<TAB>字符串` 指定类型；`#` 开头为注释。
+   - **映射文件**：插件自动维护的 `token -> 真实内容` 映射，决定同一内容永远得到同一个标记。它含明文真实内容，**文件权限创建为 `0600`，请勿分享或提交到版本库**。
+
+标记格式为：
+
+```text
+{prefix}{type}-{token}{suffix}
+# 默认：
+#脱敏#密码-k3f9x2ab7c-#脱敏#
+#脱敏#地址-7d2m0q9w1e-#脱敏#
+```
+
+`prefix`、`suffix`、类型与 token 长度都可配置，`token` 随机且解析时不假设位数。
+
+## 配置
+
+两条路径和日志开关可以在 GUI 里直接查看和修改：**Plugins → 本插件 → desensitize 行 → Configure**。页面里的输入框会显示当前生效的路径（默认是绝对路径），保存后立即生效，无需重启插件；点“恢复默认”会移除 profile 覆盖并回到默认值。
+
+同一个配置也可以在**当前 profile 的** `cordis.patch.yml`（`$DSH_PROFILE_DIR/cordis.patch.yml`）里按 id 覆盖：
+
+```yaml
+- id: desensitize
+  name: '@local/dsh-desensitize'
+  config:
+    sensitiveListPath: /home/me/secrets.txt
+    mappingPath: /home/me/secrets-map.json
+    prefix: '[[MASK]]'
+    suffix: '[[/MASK]]'
+```
+
+`prefix`、`suffix` 等普通字段修改后需要重载该插件行；两条路径是 volatile 字段，保存后立即生效。未知的 config 字段会直接报错，避免拼写错误导致静默不脱敏。
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `sensitiveListPath` | `$DSH_HOME/desensitize/sensitive.txt` | 敏感清单路径；相对路径基于默认目录，也可写绝对路径；**可在 Configure 页修改** |
+| `mappingPath` | `$DSH_HOME/desensitize/mapping.json` | 映射文件路径；相对路径基于默认目录，也可写绝对路径；**可在 Configure 页修改** |
+| `prefix` | `#脱敏#` | 标记前缀 |
+| `suffix` | `-#脱敏#` | 标记后缀 |
+| `defaultType` | `敏感` | 清单未指定类型且无法推断时使用的类型 |
+| `tokenLength` | `10` | 随机 token 长度（1–1024） |
+| `tokenAlphabet` | `0123456789abcdefghijklmnopqrstuvwxyz` | token 字符集；至少 2 个字符，不能含 `-` 或空白 |
+| `maskReasoningText` | `true` | 是否脱敏历史中的推理块 |
+| `maskToolArguments` | `true` | 是否脱敏历史中的工具调用参数 |
+| `restoreAssistantText` | `true` | 是否在助手正文中还原标记 |
+| `restoreReasoningText` | `false` | 是否在推理内容中还原标记 |
+| `restoreToolArguments` | `false` | 是否在工具调用参数中还原标记 |
+| `logging` | `false` | 是否记录输入/输出日志；**可在 Configure 页开关** |
+| `logPath` | `$DSH_HOME/desensitize/desensitize.log` | 日志文件路径；**可在 Configure 页修改** |
+| `logMaxChars` | `100000` | 单条日志中每个文本字段的最大字符数，超出会标注截断 |
+| `logMaxBytes` | `1000000` | 单行日志的最大字节数；超出时保留 `phase/tag/label/id` 与一段原文预览，并标 `truncated: true` |
+| `reloadIntervalMs` | `1000` | 监听两个文件的轮询间隔（实际下限 200ms，另有 120ms 去抖） |
+| `maxPendingChars` | `4096` | 分片还原时最多缓冲的疑似未完成标记长度 |
+
+两个文件都会被监听：修改敏感清单后无需重启或重载插件；映射文件被手动修改也会重新载入。
+
+- 清单文件不存在时会自动创建只含注释的空模板，并在 Host 日志记录完整路径（默认路径与自定义路径都一样）。
+- 清单为空时插件仍加载，但会记录一条 `sensitive list has no entries; nothing will be masked` 警告。
+- 在 Configure 页把某一项清空并保存，等同于“使用默认路径”。
+- 映射文件在第一次出现敏感字符串时创建；没有敏感字符串时它不存在是正常的。
+
+### 日志
+
+在 **Configure** 页勾选“启用输入/输出日志”（或在 config 中设 `logging: true`）后，每次模型调用按顺序写**四行** JSONL。同一次调用的四行共享同一个 `id`，用 `phase`、`tag`、`label` 明确区分过滤前后：
+
+| 行 | `direction` | `phase` | `tag` | `label` | 内容 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `request` | `before` | `BEFORE_REQUEST` | 过滤前-请求 | 发给模型之前的原始消息（**含真实敏感字符串**） |
+| 2 | `request` | `after` | `AFTER_REQUEST` | 过滤后-请求 | 实际发给模型的消息（敏感字符串已替换为标记） |
+| 3 | `response` | `before` | `BEFORE_RESPONSE` | 过滤前-响应 | 模型原始输出（含标记） |
+| 4 | `response` | `after` | `AFTER_RESPONSE` | 过滤后-响应 | 还原后的输出（助手正文等） |
+
+因此用 `grep BEFORE_REQUEST` / `grep AFTER_RESPONSE` 就能分别定位过滤前和过滤后的记录。请求与响应还带有 `provider`、`model`、`sessionId`、`purpose`、`finish`、`usage` 等字段。
+
+`BEFORE_REQUEST` 取自 `llm/stream` waterfall 收到的原始请求，在适配器边界脱敏之前记录，所以一定是过滤前内容。注意：`AFTER_RESPONSE` 中的推理内容与工具调用参数只有在开启 `restoreReasoningText` / `restoreToolArguments` 时才会被还原；默认只还原助手正文，因此这两处仍可能出现标记。
+
+日志默认写到 `$DSH_HOME/desensitize/desensitize.log`（`logPath` 可改），文件以 `0600` 创建；日志关闭时不会创建文件。开启后 Host 日志也会打印对应摘要（`desensitize: request #id BEFORE_REQUEST ...` 等）。
+
+> ⚠️ **过滤前**的请求日志包含真实敏感内容，**过滤后**的响应日志也包含还原后的真实内容。日志仅供本机排查，请勿分享或提交到版本库。`logMaxChars`（默认 100000）限制每个文本字段长度，`logMaxBytes`（默认 1000000）限制单行日志总大小；超限的行保留过滤前后标志与一段原文预览，并标 `truncated: true`。
+
+示例（每次调用四行，格式化后）：
+
+```json
+{"time":"2026-12-06T02:00:00.000Z","direction":"request","phase":"before","tag":"BEFORE_REQUEST","label":"过滤前-请求","id":3,"provider":"deepseek-official","model":"deepseek-flash","messages":[{"role":"user","content":[{"type":"text","text":"密码是 真实密码"}]}]}
+{"time":"2026-12-06T02:00:00.001Z","direction":"request","phase":"after","tag":"AFTER_REQUEST","label":"过滤后-请求","id":3,"provider":"deepseek-official","model":"deepseek-flash","messages":[{"role":"user","content":[{"type":"text","text":"密码是 #脱敏#密码-k3f9x2ab7c-#脱敏#"}]}]}
+{"time":"2026-12-06T02:00:01.000Z","direction":"response","phase":"before","tag":"BEFORE_RESPONSE","label":"过滤前-响应","id":3,"finish":{"kind":"stop"},"output":{"text":"密码是 #脱敏#密码-k3f9x2ab7c-#脱敏#","reasoning":"","toolCalls":[]}}
+{"time":"2026-12-06T02:00:01.001Z","direction":"response","phase":"after","tag":"AFTER_RESPONSE","label":"过滤后-响应","id":3,"finish":{"kind":"stop"},"output":{"text":"密码是 真实密码","reasoning":"","toolCalls":[]}}
+```
+
+### 敏感清单
+
+```text
+# 注释行
+my-db-password
+alice@example.com
+密码	another literal secret
+北京市朝阳区某某路 1 号
+```
+
+- 自定义类型的分隔符必须是 **Tab**（不是空格），写作 `类型<TAB>字符串`。
+- 每行首尾空白会被裁剪；以 `#` 开头的字符串请用 Tab 形式表示（如 `密码<TAB>#secret`）。
+- 未写类型时按内容推断：URL/IP/含行政区划词的文本 → `地址`，邮箱 → `邮箱`，手机号 → `电话`，身份证 → `身份证`，16–19 位数字 → `银行卡`，绝对路径 → `路径`，形似口令的长字符串 → `密码`，其余 → `defaultType`。
+
+### 映射文件
+
+```json
+{
+  "version": 1,
+  "entries": [
+    { "type": "密码", "token": "k3f9x2ab7c", "value": "my-db-password" }
+  ]
+}
+```
+
+- 插件在首次见到某个清单字符串时生成 token 并**原子写回**该文件（临时文件 + rename，权限 `0600`）。
+- 删除条目会让旧标记无法还原；删除整个文件会重新生成全部 token。
+- 手动编辑后请保持 `token` 唯一；被忽略的条目（缺字段、重复 token）会在日志中逐条警告。
+- 文件损坏（JSON 解析失败或缺少 `entries` 数组）时插件**拒绝加载**；运行中改坏时保留上一份映射并记录警告，修复后才会应用清单修改。
+
+## 限制
+
+- 只做**字面**匹配，不支持正则或模糊匹配；值里含换行的条目请拆成多行各自列出。
+- 仅处理消息中的文本/推理块与工具调用参数，以及一次性 `system` 提示词；图片、文件附件与工具 schema 描述不处理。
+- 默认只还原**助手正文**。推理内容与工具调用参数中的标记会保留，因此若模型把标记写进文件或命令，文件里也会是标记。需要模型把真实值写进文件或命令时，设 `restoreToolArguments: true`（这会扩大提示注入的风险）。
+- 发往模型的请求被替换；本地会话记录保存的是真实内容（助手正文还原后入库），界面与导出因此显示原文。推理块与工具调用参数默认保留标记，除非开启对应还原项。
+- 实现依赖 DSH 的 `adapterStream`（备选 `streamWithRegistration`）边界。升级 DSH 后若两者都不存在，插件会**拒绝加载并报错**，而不是静默放行。
+- 同一内容在所有消息中复用同一标记；若某个敏感值是另一个敏感值的子串，按最长优先匹配。
+
+## 排错
+
+插件通过 Host 日志输出：
+
+- `desensitize: created an empty sensitive list at <path>`：自动创建了默认清单。
+- `desensitize: loaded N sensitive literals` / `desensitize: sensitive list has no entries; nothing will be masked`：清单加载结果。
+- `desensitize: reload failed; keeping the previous mapping: <error>`：文件被改坏，继续用上一份映射。
+- 插件加载失败时，Plugins 中该行会显示错误（例如未知 config 字段、清单/映射文件无法读写、找不到适配器边界）。
+
+## 停用与卸载
+
+- 在 Plugins 中停用该行或卸载 bundle 后，下一次模型请求立即不再脱敏；已发出的请求无法撤回。
+- `$DSH_HOME/desensitize` 下的清单与映射文件不会自动删除；重新安装后会复用已有 token。
+- 需要彻底清除时，删除这两个文件即可。
+
+## 打包
+
+本仓库只包含插件源码，测试套件不随仓库发布。重新打包发给其他客户端的 tarball：
+
+```sh
+npm pack --pack-destination ../dist   # 产出 local-dsh-desensitize-<version>.tgz
+shasum -a 256 ../dist/*.tgz > SHA256SUMS
+```
+
+`package/files` 决定 tarball 内容；升级版本时请同步修改 `package.json` 的 `version`，并新建对应 tag 与 Release。

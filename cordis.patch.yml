@@ -1,0 +1,7 @@
+# dsh-desensitize 插件包：一行 Host 插件。在模型调用前把清单中的敏感字符串
+# 替换为稳定标记，并在助手回复中还原标记。
+# 所有配置字段都是可选的；完整说明见 README.md。
+- insert:
+    - id: desensitize
+      name: '@local/dsh-desensitize'
+      config: {}

@@ -1,0 +1,16 @@
+# macOS
+.DS_Store
+
+# 依赖
+node_modules/
+
+# 打包产物（Release 附件）
+*.tgz
+dist/
+
+# 日志、映射与清单：含真实敏感内容，绝不入库
+*.log
+*.tmp
+sensitive.txt
+mapping.json
+desensitize.log

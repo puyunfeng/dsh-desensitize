@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Desensitization proxy",
+    "description": "Replaces every string in your sensitive list with a stable marker before each model request, then restores the markers in the assistant's visible reply. Both file paths are shown and editable under Plugins → this bundle → desensitize → Configure; by default they are $DSH_HOME/desensitize/sensitive.txt and mapping.json (usually ~/.dsh/desensitize/), created owner-only, and list edits apply within about a second. Local session logs, the UI, and exports keep real content; reasoning and tool-call arguments keep markers unless their restore options are enabled. Default inferred type labels are Chinese. The same Configure page can enable request/response logging (JSONL)."
+  }
+}
