@@ -1,0 +1,375 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "workflow",
+  "quality": "showcase",
+  "startedAt": "2026-12-08T11:05:36.659Z",
+  "specification": {
+    "path": "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/candidate.json",
+    "sha256": "b28022fca076784737d898d2eb41f804f59f82d4cbd855aeec5082240dfbbd41",
+    "bytes": 7178
+  },
+  "artifact": {
+    "path": "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/desensitize-flow.html",
+    "sha256": "ed8598e73e286eb8a07b13fccb1ed29f1753b95570ce888dc8234ff60ea42826",
+    "bytes": 934540
+  },
+  "stages": {
+    "validate": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": null,
+      "execution": "embedded-in-deliver",
+      "command": [
+        "/Users/pyf/.nvm/versions/node/v24.19.0/bin/node",
+        "/Users/pyf/.dsh/profiles/desktop/node_modules/@tt-a1i/archify-dsh/skills/archify/bin/archify.mjs",
+        "deliver",
+        "workflow",
+        "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/candidate.json",
+        "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/desensitize-flow.html",
+        "--quality",
+        "showcase",
+        "--repo-root",
+        "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": true,
+        "command": "validate",
+        "specification": {
+          "sha256": "b28022fca076784737d898d2eb41f804f59f82d4cbd855aeec5082240dfbbd41",
+          "bytes": 7178
+        },
+        "validation": {
+          "checksPassed": 9,
+          "checkCount": 9,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 0
+        }
+      }
+    },
+    "deliver": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 287,
+      "command": [
+        "/Users/pyf/.nvm/versions/node/v24.19.0/bin/node",
+        "/Users/pyf/.dsh/profiles/desktop/node_modules/@tt-a1i/archify-dsh/skills/archify/bin/archify.mjs",
+        "deliver",
+        "workflow",
+        "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/candidate.json",
+        "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/desensitize-flow.html",
+        "--quality",
+        "showcase",
+        "--repo-root",
+        "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "receiptId": "2a67e7ea-0d6b-4fe5-8461-3f58e5c8e131",
+        "ok": true,
+        "command": "deliver",
+        "type": "workflow",
+        "input": "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/candidate.json",
+        "output": "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/desensitize-flow.html",
+        "specification": {
+          "sha256": "b28022fca076784737d898d2eb41f804f59f82d4cbd855aeec5082240dfbbd41",
+          "bytes": 7178
+        },
+        "artifact": {
+          "sha256": "ed8598e73e286eb8a07b13fccb1ed29f1753b95570ce888dc8234ff60ea42826",
+          "bytes": 934540
+        },
+        "validation": {
+          "checksPassed": 9,
+          "checkCount": 9,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 0
+        },
+        "evidence": {
+          "verified": true,
+          "repository": "git@github.com:puyunfeng/dsh-desensitize",
+          "revision": "d59ade493da949a9db0769ea29f094339b097d79",
+          "references": 11,
+          "linkMode": "local-only"
+        },
+        "update": {
+          "status": "unavailable",
+          "installedVersion": null,
+          "availableVersion": null,
+          "releaseNotes": null,
+          "checkedAt": null,
+          "source": null,
+          "noticeRequired": false,
+          "noticeText": null,
+          "reason": "disabled"
+        }
+      }
+    },
+    "check": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 91,
+      "command": [
+        "/Users/pyf/.nvm/versions/node/v24.19.0/bin/node",
+        "/Users/pyf/.dsh/profiles/desktop/node_modules/@tt-a1i/archify-dsh/skills/archify/bin/archify.mjs",
+        "check",
+        "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/desensitize-flow.html",
+        "--require-provenance"
+      ],
+      "receipt": {
+        "ok": true,
+        "file": "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/desensitize-flow.html",
+        "artifact": {
+          "sha256": "ed8598e73e286eb8a07b13fccb1ed29f1753b95570ce888dc8234ff60ea42826",
+          "bytes": 934540
+        },
+        "checks": [
+          {
+            "name": "single_svg",
+            "ok": true,
+            "details": [
+              "found 1 <svg> block(s)"
+            ]
+          },
+          {
+            "name": "finite_svg",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "orthogonal_arrows",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "label_route_clearance",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "relationship_crossings",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "relationship_corridors",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "container_border_runs",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "route_rhythm",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "legend_clearance",
+            "ok": true,
+            "details": []
+          }
+        ],
+        "composition": {
+          "schemaVersion": 1,
+          "profile": "showcase",
+          "status": "pass",
+          "summary": {
+            "errors": 0,
+            "warnings": 0
+          },
+          "metrics": {
+            "properCrossings": 0,
+            "resolvedCrossovers": 0,
+            "ambiguousCorridors": 0,
+            "arrowheadCollisions": 0,
+            "containerBorderRuns": 0,
+            "labelRouteClearanceIssues": 0,
+            "labelCanvasOverflowIssues": 0,
+            "minLabelRouteClearance": 59.4,
+            "desktopReadabilityIssues": 0,
+            "viewportHeightIssues": 0,
+            "minProjectedNodeTextPx": 6.3,
+            "maxBends": 0,
+            "routesOverSuggestedBends": 0,
+            "maxStretch": 1,
+            "routesOverSuggestedStretch": 0,
+            "minSegmentPx": 14,
+            "minInteriorSegmentPx": null,
+            "shortSegmentCount": 1,
+            "shortEndpointSegmentCount": 1,
+            "shortInteriorSegmentCount": 0,
+            "microSegmentCount": 0
+          },
+          "suggestedLimits": {
+            "bendsPerRelationship": 2,
+            "stretch": 1.35,
+            "segmentPx": 16,
+            "microSegmentPx": 8
+          },
+          "routeReview": {
+            "crossings": [],
+            "detours": []
+          },
+          "leadingSpace": {
+            "measured": false,
+            "reviewSuggested": false
+          },
+          "desktopReadability": {
+            "budgetBasis": "legacy-930",
+            "readerContract": "declared-wide-v1",
+            "availableDiagramWidth": 930,
+            "actualBudgetPx": 930,
+            "limit": "legacy",
+            "requestedTargetPx": null,
+            "requestedTargetMet": null,
+            "hardFloorPx": 6,
+            "hardFloorMet": true,
+            "minimumOwner": {
+              "kind": "node",
+              "id": "adapter"
+            },
+            "minimumSourceTextPx": 6.3,
+            "minimumProjectedTextPx": 6.3,
+            "semanticTextCount": 23
+          },
+          "issues": []
+        },
+        "provenance": "current",
+        "deliveryReceiptId": "2a67e7ea-0d6b-4fe5-8461-3f58e5c8e131"
+      }
+    },
+    "browser-check": {
+      "status": "fail",
+      "exitCode": 1,
+      "durationMs": 4814,
+      "command": [
+        "/Users/pyf/.nvm/versions/node/v24.19.0/bin/node",
+        "/Users/pyf/.dsh/profiles/desktop/node_modules/@tt-a1i/archify-dsh/skills/archify/bin/archify.mjs",
+        "browser-check",
+        "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/desensitize-flow.html",
+        "--json",
+        "--require-provenance"
+      ],
+      "execution": "in-process",
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": false,
+        "command": "browser-check",
+        "evidenceKind": "automated-browser",
+        "status": "fail",
+        "visualReview": "not-requested",
+        "provenance": "current",
+        "deliveryReceiptId": "2a67e7ea-0d6b-4fe5-8461-3f58e5c8e131",
+        "artifact": {
+          "path": "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/desensitize-flow.html",
+          "sha256": "ed8598e73e286eb8a07b13fccb1ed29f1753b95570ce888dc8234ff60ea42826",
+          "bytes": 934540
+        },
+        "state": {
+          "detail": "read",
+          "motion": "still"
+        },
+        "chrome": {
+          "status": "available",
+          "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+        },
+        "diagnostics": [
+          {
+            "code": "viewer/browser-check-runtime",
+            "severity": "error",
+            "message": "browser-check could not complete its Chrome inspection.",
+            "subject": {
+              "artifact": "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/desensitize-flow.html"
+            },
+            "evidence": {
+              "reason": "Chrome DevTools read pipe failed: stream ended\nChrome process: still running.\nChrome stderr:\nashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x1208b0000\n[1208/190539.608549:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/cc6d168b-0291-4dec-8b12-c3d28ffcaab9.dmp: Operation not permitted (1)\n[44432:755181:1208/190539.610736:ERROR:content/browser/gpu/gpu_process_host.cc:1042] GPU process exited unexpectedly: exit_code=6\nsandbox initialization failed: Operation not permitted\naperitif: Failed to initialize sandbox\n[1208/190539.907471:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190539.907487:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x1224dc000\n[1208/190539.907911:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/d456c65a-03c2-442e-b0cf-5cc947f4193f.dmp: Operation not permitted (1)\n[1208/190540.107514:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190540.107531:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x12540c000\n[1208/190540.107918:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/234936ae-9c7a-47c2-b4e0-ab9986806444.dmp: Operation not permitted (1)\naperitif: Failed to initialize sandbox\n[1208/190540.309396:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190540.309413:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x12482c000\n[1208/190540.309794:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/176f0009-900b-4089-86e8-f479cf9cbc02.dmp: Operation not permitted (1)\n[1208/190540.311146:WARNING:third_party/crashpad/crashpad/util/process/process_memory_mac.cc:94] mach_vm_read(0x16cfc4000, 0x8000): (os/kern) invalid address (1)\n[1208/190540.520511:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190540.520533:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x123134000\n[1208/190540.520944:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/54c3048a-d87b-4aba-aef3-4f483c80ef64.dmp: Operation not permitted (1)\n[1208/190540.522390:WARNING:third_party/crashpad/crashpad/util/process/process_memory_mac.cc:94] mach_vm_read(0x16bb80000, 0x8000): (os/kern) invalid address (1)\naperitif: Failed to initialize sandbox\n[1208/190540.733590:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190540.733611:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x1246c4000\n[1208/190540.734009:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/250dc3c4-bb80-4e3c-8897-92c9aa0e372d.dmp: Operation not permitted (1)\n[44432:755181:1208/190540.735865:ERROR:content/browser/network_service_instance_impl.cc:656] Network service crashed or was terminated, restarting service.\nsandbox initialization failed: Operation not permitted\naperitif: Failed to initialize sandbox\n[1208/190540.952214:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190540.952233:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x124484000\n[1208/190540.952635:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/e9b215cd-9b8d-4f22-8005-ac733a3ee2c8.dmp: Operation not permitted (1)\n[44432:755181:1208/190540.954134:ERROR:content/browser/gpu/gpu_process_host.cc:1042] GPU process exited unexpectedly: exit_code=6\n[44432:755181:1208/190540.954153:FATAL:content/browser/gpu/gpu_data_manager_impl_private.cc:385] GPU process isn't usable. Goodbye.\n[1208/190541.209054:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190541.209078:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x122f1c000\n[1208/190541.209452:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/157f97e7-cb8e-4555-9b2c-c821a3149f97.dmp: Operation not permitted (1)\n[1208/190541.210907:WARNING:third_party/crashpad/crashpad/util/process/process_memory_mac.cc:94] mach_vm_read(0x16d7ac000, 0x8000): (os/kern) invalid address (1)\n[1208/190541.439601:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190541.439622:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x122c60000\n[1208/190541.440017:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/0588cdd1-fe60-4cb6-884e-76e9aa895431.dmp: Operation not permitted (1)\n[1208/190541.441442:WARNING:third_party/crashpad/crashpad/util/process/process_memory_mac.cc:94] mach_vm_read(0x16b2e0000, 0x8000): (os/kern) invalid address (1)\n[1208/190541.670688:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190541.670707:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x124ec0000\n[1208/190541.671147:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/af745344-a585-4628-892f-82e213c5a217.dmp: Operation not permitted (1)\n[1208/190541.673027:WARNING:third_party/crashpad/crashpad/util/process/process_memory_mac.cc:94] mach_vm_read(0x16db68000, 0x8000): (os/kern) invalid address (1)\n[1208/190541.912058:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/b42046ad-86ba-4867-ae9a-a35734220f20.dmp: Operation not permitted (1)\nChrome transport: Node v24.19.0, libuv 1.52.1, darwin; pid=44432, exitCode=null, signalCode=null.\nChrome read pipe: readable=false, ended=true, destroyed=false, receivedBytes=1088, messages=6, bufferedBytes=0.\nChrome write pipe: writable=true, ended=false, destroyed=false, completedWrites=4, writtenBytes=332, bufferedBytes=0."
+            },
+            "supportedFixes": [
+              "resolve the reported Chrome inspection error, then rerun browser-check"
+            ]
+          }
+        ],
+        "containment": {
+          "status": "fail",
+          "policy": "fit-or-reader-declared-readable-vertical-scroll",
+          "viewports": []
+        },
+        "themeStates": {
+          "status": "fail",
+          "viewports": []
+        },
+        "readability": {
+          "status": "fail",
+          "minimumProjectedNodeTextPx": 6,
+          "viewports": []
+        },
+        "viewerChrome": {
+          "status": "fail",
+          "viewports": []
+        },
+        "captures": {
+          "status": "not-requested",
+          "screenshots": [],
+          "contactSheet": null
+        },
+        "sidecars": {
+          "receipt": "desensitize-flow.browser-check.json",
+          "files": []
+        },
+        "error": "Chrome DevTools read pipe failed: stream ended\nChrome process: still running.\nChrome stderr:\nashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x1208b0000\n[1208/190539.608549:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/cc6d168b-0291-4dec-8b12-c3d28ffcaab9.dmp: Operation not permitted (1)\n[44432:755181:1208/190539.610736:ERROR:content/browser/gpu/gpu_process_host.cc:1042] GPU process exited unexpectedly: exit_code=6\nsandbox initialization failed: Operation not permitted\naperitif: Failed to initialize sandbox\n[1208/190539.907471:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190539.907487:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x1224dc000\n[1208/190539.907911:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/d456c65a-03c2-442e-b0cf-5cc947f4193f.dmp: Operation not permitted (1)\n[1208/190540.107514:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190540.107531:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x12540c000\n[1208/190540.107918:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/234936ae-9c7a-47c2-b4e0-ab9986806444.dmp: Operation not permitted (1)\naperitif: Failed to initialize sandbox\n[1208/190540.309396:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190540.309413:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x12482c000\n[1208/190540.309794:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/176f0009-900b-4089-86e8-f479cf9cbc02.dmp: Operation not permitted (1)\n[1208/190540.311146:WARNING:third_party/crashpad/crashpad/util/process/process_memory_mac.cc:94] mach_vm_read(0x16cfc4000, 0x8000): (os/kern) invalid address (1)\n[1208/190540.520511:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190540.520533:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x123134000\n[1208/190540.520944:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/54c3048a-d87b-4aba-aef3-4f483c80ef64.dmp: Operation not permitted (1)\n[1208/190540.522390:WARNING:third_party/crashpad/crashpad/util/process/process_memory_mac.cc:94] mach_vm_read(0x16bb80000, 0x8000): (os/kern) invalid address (1)\naperitif: Failed to initialize sandbox\n[1208/190540.733590:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190540.733611:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x1246c4000\n[1208/190540.734009:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/250dc3c4-bb80-4e3c-8897-92c9aa0e372d.dmp: Operation not permitted (1)\n[44432:755181:1208/190540.735865:ERROR:content/browser/network_service_instance_impl.cc:656] Network service crashed or was terminated, restarting service.\nsandbox initialization failed: Operation not permitted\naperitif: Failed to initialize sandbox\n[1208/190540.952214:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190540.952233:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x124484000\n[1208/190540.952635:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/e9b215cd-9b8d-4f22-8005-ac733a3ee2c8.dmp: Operation not permitted (1)\n[44432:755181:1208/190540.954134:ERROR:content/browser/gpu/gpu_process_host.cc:1042] GPU process exited unexpectedly: exit_code=6\n[44432:755181:1208/190540.954153:FATAL:content/browser/gpu/gpu_data_manager_impl_private.cc:385] GPU process isn't usable. Goodbye.\n[1208/190541.209054:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190541.209078:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x122f1c000\n[1208/190541.209452:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/157f97e7-cb8e-4555-9b2c-c821a3149f97.dmp: Operation not permitted (1)\n[1208/190541.210907:WARNING:third_party/crashpad/crashpad/util/process/process_memory_mac.cc:94] mach_vm_read(0x16d7ac000, 0x8000): (os/kern) invalid address (1)\n[1208/190541.439601:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190541.439622:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x122c60000\n[1208/190541.440017:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/0588cdd1-fe60-4cb6-884e-76e9aa895431.dmp: Operation not permitted (1)\n[1208/190541.441442:WARNING:third_party/crashpad/crashpad/util/process/process_memory_mac.cc:94] mach_vm_read(0x16b2e0000, 0x8000): (os/kern) invalid address (1)\n[1208/190541.670688:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190541.670707:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x124ec0000\n[1208/190541.671147:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/af745344-a585-4628-892f-82e213c5a217.dmp: Operation not permitted (1)\n[1208/190541.673027:WARNING:third_party/crashpad/crashpad/util/process/process_memory_mac.cc:94] mach_vm_read(0x16db68000, 0x8000): (os/kern) invalid address (1)\n[1208/190541.912058:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/b42046ad-86ba-4867-ae9a-a35734220f20.dmp: Operation not permitted (1)\nChrome transport: Node v24.19.0, libuv 1.52.1, darwin; pid=44432, exitCode=null, signalCode=null.\nChrome read pipe: readable=false, ended=true, destroyed=false, receivedBytes=1088, messages=6, bufferedBytes=0.\nChrome write pipe: writable=true, ended=false, destroyed=false, completedWrites=4, writtenBytes=332, bufferedBytes=0."
+      }
+    }
+  },
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "diagnostics": [
+    {
+      "code": "viewer/browser-check-runtime",
+      "severity": "error",
+      "message": "browser-check could not complete its Chrome inspection.",
+      "subject": {
+        "artifact": "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/desensitize-flow.html"
+      },
+      "evidence": {
+        "reason": "Chrome DevTools read pipe failed: stream ended\nChrome process: still running.\nChrome stderr:\nashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x1208b0000\n[1208/190539.608549:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/cc6d168b-0291-4dec-8b12-c3d28ffcaab9.dmp: Operation not permitted (1)\n[44432:755181:1208/190539.610736:ERROR:content/browser/gpu/gpu_process_host.cc:1042] GPU process exited unexpectedly: exit_code=6\nsandbox initialization failed: Operation not permitted\naperitif: Failed to initialize sandbox\n[1208/190539.907471:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190539.907487:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x1224dc000\n[1208/190539.907911:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/d456c65a-03c2-442e-b0cf-5cc947f4193f.dmp: Operation not permitted (1)\n[1208/190540.107514:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190540.107531:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x12540c000\n[1208/190540.107918:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/234936ae-9c7a-47c2-b4e0-ab9986806444.dmp: Operation not permitted (1)\naperitif: Failed to initialize sandbox\n[1208/190540.309396:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190540.309413:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x12482c000\n[1208/190540.309794:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/176f0009-900b-4089-86e8-f479cf9cbc02.dmp: Operation not permitted (1)\n[1208/190540.311146:WARNING:third_party/crashpad/crashpad/util/process/process_memory_mac.cc:94] mach_vm_read(0x16cfc4000, 0x8000): (os/kern) invalid address (1)\n[1208/190540.520511:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190540.520533:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x123134000\n[1208/190540.520944:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/54c3048a-d87b-4aba-aef3-4f483c80ef64.dmp: Operation not permitted (1)\n[1208/190540.522390:WARNING:third_party/crashpad/crashpad/util/process/process_memory_mac.cc:94] mach_vm_read(0x16bb80000, 0x8000): (os/kern) invalid address (1)\naperitif: Failed to initialize sandbox\n[1208/190540.733590:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190540.733611:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x1246c4000\n[1208/190540.734009:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/250dc3c4-bb80-4e3c-8897-92c9aa0e372d.dmp: Operation not permitted (1)\n[44432:755181:1208/190540.735865:ERROR:content/browser/network_service_instance_impl.cc:656] Network service crashed or was terminated, restarting service.\nsandbox initialization failed: Operation not permitted\naperitif: Failed to initialize sandbox\n[1208/190540.952214:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190540.952233:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x124484000\n[1208/190540.952635:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/e9b215cd-9b8d-4f22-8005-ac733a3ee2c8.dmp: Operation not permitted (1)\n[44432:755181:1208/190540.954134:ERROR:content/browser/gpu/gpu_process_host.cc:1042] GPU process exited unexpectedly: exit_code=6\n[44432:755181:1208/190540.954153:FATAL:content/browser/gpu/gpu_data_manager_impl_private.cc:385] GPU process isn't usable. Goodbye.\n[1208/190541.209054:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190541.209078:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x122f1c000\n[1208/190541.209452:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/157f97e7-cb8e-4555-9b2c-c821a3149f97.dmp: Operation not permitted (1)\n[1208/190541.210907:WARNING:third_party/crashpad/crashpad/util/process/process_memory_mac.cc:94] mach_vm_read(0x16d7ac000, 0x8000): (os/kern) invalid address (1)\n[1208/190541.439601:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190541.439622:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x122c60000\n[1208/190541.440017:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/0588cdd1-fe60-4cb6-884e-76e9aa895431.dmp: Operation not permitted (1)\n[1208/190541.441442:WARNING:third_party/crashpad/crashpad/util/process/process_memory_mac.cc:94] mach_vm_read(0x16b2e0000, 0x8000): (os/kern) invalid address (1)\n[1208/190541.670688:ERROR:third_party/crashpad/crashpad/snapshot/mac/process_types/custom.cc:116] small size 0\n[1208/190541.670707:WARNING:third_party/crashpad/crashpad/snapshot/mac/mach_o_image_reader.cc:493] could not read crashpad info, module /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.89/Google Chrome Framework, address 0x124ec0000\n[1208/190541.671147:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/af745344-a585-4628-892f-82e213c5a217.dmp: Operation not permitted (1)\n[1208/190541.673027:WARNING:third_party/crashpad/crashpad/util/process/process_memory_mac.cc:94] mach_vm_read(0x16db68000, 0x8000): (os/kern) invalid address (1)\n[1208/190541.912058:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:153] open /Users/pyf/Library/Application Support/Google/Chrome/Crashpad/new/b42046ad-86ba-4867-ae9a-a35734220f20.dmp: Operation not permitted (1)\nChrome transport: Node v24.19.0, libuv 1.52.1, darwin; pid=44432, exitCode=null, signalCode=null.\nChrome read pipe: readable=false, ended=true, destroyed=false, receivedBytes=1088, messages=6, bufferedBytes=0.\nChrome write pipe: writable=true, ended=false, destroyed=false, completedWrites=4, writtenBytes=332, bufferedBytes=0."
+      },
+      "supportedFixes": [
+        "resolve the reported Chrome inspection error, then rerun browser-check"
+      ]
+    }
+  ],
+  "evidence": {
+    "receipt": "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/desensitize-flow.finalize.json",
+    "summaryReceipt": "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/desensitize-flow.finalize-summary.json",
+    "browserCheckReceipt": "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/desensitize-flow.browser-check.json"
+  },
+  "visualReview": "not-requested",
+  "failedStage": "browser-check",
+  "finishedAt": "2026-12-08T11:05:41.935Z",
+  "durationMs": 5275,
+  "update": {
+    "status": "unavailable",
+    "installedVersion": null,
+    "availableVersion": null,
+    "releaseNotes": null,
+    "checkedAt": null,
+    "source": null,
+    "noticeRequired": false,
+    "noticeText": null,
+    "reason": "cache-unavailable"
+  }
+}

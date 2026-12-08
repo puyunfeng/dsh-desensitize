@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "workflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/candidate.json",
+    "sha256": "b28022fca076784737d898d2eb41f804f59f82d4cbd855aeec5082240dfbbd41",
+    "bytes": 7178
+  },
+  "artifact": {
+    "path": "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/desensitize-flow.html",
+    "sha256": "ed8598e73e286eb8a07b13fccb1ed29f1753b95570ce888dc8234ff60ea42826",
+    "bytes": 934540
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/finalize-review-2/desensitize-flow.finalize.json",
+    "summaryReceipt": "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/finalize-review-2/desensitize-flow.finalize-summary.json",
+    "browserCheckReceipt": "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/finalize-review-2/desensitize-flow.browser-check.json"
+  },
+  "repositoryReferences": {
+    "status": "verified",
+    "revision": "d59ade493da949a9db0769ea29f094339b097d79",
+    "count": 11
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.0",
+    "availableVersion": "3.3.5",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.5",
+    "severity": "normal",
+    "summary": "Fixes the macOS Chrome disk leak in visual-check, speeds up Architecture routing ~28%, adds Thai locale, and ships Light-DOM Explainer and layout updates.",
+    "checkedAt": "2026-12-08T11:07:46.699Z",
+    "source": "network",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.0 → 3.3.5. A newer release is available. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.3.5. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:9bd02384334090925b39bd08475b08853969c123bd8d120e85eefcc11c903277"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 1794,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

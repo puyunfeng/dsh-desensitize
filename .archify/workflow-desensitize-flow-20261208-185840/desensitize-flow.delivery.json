@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "001f366f-6008-4bc1-a157-872d59c6ef29",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/candidate.json",
+  "output": "/Users/pyf/projects/projects/DshPlugins/dsh-desensitize/.archify/workflow-desensitize-flow-20261208-185840/desensitize-flow.html",
+  "specification": {
+    "sha256": "5eea0d63cc26e005a16424b87e46f7553e381eb081753fa18efee70b9149020d",
+    "bytes": 7301
+  },
+  "artifact": {
+    "sha256": "8654d702eb49493b80a6978b6baa12c22aa1bcb0131f2106d48f294848292436",
+    "bytes": 934654
+  }
+}

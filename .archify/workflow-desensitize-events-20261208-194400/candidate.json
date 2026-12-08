@@ -1,0 +1,197 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "dsh-desensitize 事件与扩展点",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "output": ".archify/workflow-desensitize-events-20261208-194400/desensitize-events.html",
+    "repository": {
+      "url": "git@github.com:puyunfeng/dsh-desensitize.git",
+      "provider": "github",
+      "link_mode": "local-only",
+      "revision": "d59ade493da949a9db0769ea29f094339b097d79"
+    },
+    "legend": {
+      "entries": {
+        "frontend": { "label": "界面 / 会话" },
+        "backend": { "label": "服务 / 插件" },
+        "database": { "label": "本地文件" },
+        "cloud": { "label": "模型服务" },
+        "messagebus": { "label": "事件" }
+      }
+    }
+  },
+  "lanes": [
+    { "id": "config", "label": "配置链路（volatile）" },
+    { "id": "call", "label": "模型调用链路" }
+  ],
+  "mainPath": ["loop", "llm", "ev_stream", "listener", "patch", "provider"],
+  "nodes": [
+    {
+      "id": "ui",
+      "lane": "config",
+      "col": 0,
+      "type": "frontend",
+      "label": "配置入口",
+      "sublabel": "Configure 页 / 日志开关",
+      "sources": [
+        { "path": "client.js", "line": 1, "end_line": 8, "label": "配置页模块" },
+        { "path": "client.js", "line": 210, "end_line": 230, "label": "form.mutate 保存" },
+        { "path": "client.js", "line": 489, "end_line": 500, "label": "详情页日志开关" }
+      ]
+    },
+    {
+      "id": "writer",
+      "lane": "config",
+      "col": 1,
+      "type": "backend",
+      "label": "配置写入",
+      "sublabel": "form.mutate / 路由",
+      "sources": [
+        { "path": "client.js", "line": 210, "end_line": 230, "label": "客户端提交" },
+        { "path": "index.js", "line": 177, "end_line": 246, "label": "日志开关路由与 configEditor" }
+      ]
+    },
+    {
+      "id": "loader",
+      "lane": "config",
+      "col": 2,
+      "type": "backend",
+      "label": "Loader",
+      "sublabel": "volatile 就地提交"
+    },
+    {
+      "id": "ev_loader",
+      "lane": "config",
+      "col": 3,
+      "type": "messagebus",
+      "emphasis": true,
+      "label": "loader/volatile-update",
+      "sublabel": "emit · 仅所属 fiber"
+    },
+    {
+      "id": "rebind",
+      "lane": "config",
+      "col": 4,
+      "type": "backend",
+      "label": "插件 rebind",
+      "sublabel": "重建索引 + 重启轮询",
+      "sources": [
+        { "path": "index.js", "line": 109, "end_line": 115, "label": "监听 volatile-update" },
+        { "path": "src/core.js", "line": 458, "end_line": 481, "label": "rebind 重建引擎" },
+        { "path": "src/core.js", "line": 494, "end_line": 501, "label": "重启文件轮询" }
+      ]
+    },
+    {
+      "id": "files",
+      "lane": "config",
+      "col": 5,
+      "type": "database",
+      "label": "清单与映射",
+      "sublabel": "两个 0600 文件",
+      "sources": [
+        { "path": "src/core.js", "line": 484, "end_line": 500, "label": "清单创建与监听" },
+        { "path": "src/core.js", "line": 517, "end_line": 555, "label": "重新读取与重建索引" }
+      ]
+    },
+    {
+      "id": "loop",
+      "lane": "call",
+      "col": 0,
+      "type": "frontend",
+      "label": "会话循环",
+      "sublabel": "ctx.llm.stream()"
+    },
+    {
+      "id": "llm",
+      "lane": "call",
+      "col": 1,
+      "type": "backend",
+      "label": "LLM 服务",
+      "sublabel": "waterfall 调度"
+    },
+    {
+      "id": "ev_stream",
+      "lane": "call",
+      "col": 2,
+      "type": "messagebus",
+      "emphasis": true,
+      "label": "llm/stream",
+      "sublabel": "waterfall · 每次调用"
+    },
+    {
+      "id": "listener",
+      "lane": "call",
+      "col": 3,
+      "type": "backend",
+      "label": "插件监听",
+      "sublabel": "日志 + 包装返回流",
+      "sources": [
+        { "path": "index.js", "line": 138, "end_line": 173, "label": "llm/stream 监听器" },
+        { "path": "src/core.js", "line": 924, "end_line": 1015, "label": "响应流还原" }
+      ]
+    },
+    {
+      "id": "patch",
+      "lane": "call",
+      "col": 4,
+      "type": "backend",
+      "label": "adapterStream 补丁",
+      "sublabel": "方法补丁（非事件）",
+      "sources": [
+        { "path": "index.js", "line": 132, "end_line": 135, "label": "安装补丁" },
+        { "path": "src/core.js", "line": 1028, "end_line": 1069, "label": "patchDispatch 改写方法" }
+      ]
+    },
+    {
+      "id": "provider",
+      "lane": "call",
+      "col": 5,
+      "type": "cloud",
+      "label": "provider 适配器",
+      "sublabel": "只收到标记"
+    }
+  ],
+  "edges": [
+    { "id": "e_ui_writer", "from": "ui", "to": "writer", "label": "mutate / POST", "variant": "default" },
+    { "id": "e_writer_loader", "from": "writer", "to": "loader", "label": "写配置", "variant": "default" },
+    { "id": "e_loader_event", "from": "loader", "to": "ev_loader", "label": "emit", "variant": "emphasis" },
+    { "id": "e_event_rebind", "from": "ev_loader", "to": "rebind", "label": "监听", "variant": "default" },
+    { "id": "e_rebind_files", "from": "rebind", "to": "files", "label": "重新加载 / 轮询", "variant": "default" },
+    { "id": "e_loop_llm", "from": "loop", "to": "llm", "label": "stream()", "variant": "default" },
+    { "id": "e_llm_event", "from": "llm", "to": "ev_stream", "label": "waterfall", "variant": "emphasis" },
+    { "id": "e_event_listener", "from": "ev_stream", "to": "listener", "label": "监听", "variant": "default" },
+    { "id": "e_listener_patch", "from": "listener", "to": "patch", "label": "next()", "variant": "default" },
+    { "id": "e_patch_provider", "from": "patch", "to": "provider", "label": "只发标记", "variant": "security" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "订阅的事件（全部）",
+      "items": [
+        "llm/stream：waterfall，每次模型调用都经过；监听器可读请求、包 next()、短路",
+        "loader/volatile-update：emit，仅派发给所属 fiber；Loader 已把 volatile 值写入运行中的引用",
+        "没有订阅其他事件（如 loader/config-update、llm/adapters-updated、llm/models-updated）"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "不是事件，别混淆",
+      "items": [
+        "adapterStream / streamWithRegistration 是 llm 服务的方法，由 patchDispatch 改写",
+        "webServer.register 是 HTTP 路由；configEditor.edit 是服务调用",
+        "ctx.inject 与 ctx.effect 是依赖注入和清理钩子，不是事件订阅"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "两条链路的动作",
+      "items": [
+        "volatile 事件 → normalizeSettings → rebind → 重新读取清单/映射并重启轮询",
+        "llm/stream → logRequest；next() 进入 adapterStream 补丁；返回流经 createRestoreStream 还原",
+        "补丁放在 adapterStream：loop 请求已 deep-frozen，其他监听器仍看到原文"
+      ]
+    }
+  ]
+}

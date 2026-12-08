@@ -1,0 +1,28 @@
+flowchart LR
+  subgraph UI["会话与界面"]
+    user["用户消息<br/>含真实敏感内容"]
+    session["会话组装请求<br/>messages + system"]
+    final["会话与界面<br/>正文显示原文"]
+  end
+
+  subgraph PLUGIN["脱敏代理（Host 插件）"]
+    adapter["请求脱敏<br/>适配器边界改写"]
+    restore["流式还原<br/>跨分片拼接标记"]
+  end
+
+  subgraph MODEL["模型提供方"]
+    provider["模型提供方<br/>只看到脱敏标记"]
+  end
+
+  subgraph FILES["本地文件"]
+    list["敏感清单<br/>sensitive.txt"]
+    mapping["标记映射<br/>mapping.json"]
+  end
+
+  user -->|原文| session
+  session -->|请求| adapter
+  adapter -->|只有标记| provider
+  provider -->|分片流（含标记）| restore
+  restore -->|正文还原| final
+  list -->|敏感字面量| adapter
+  mapping -->|查 / 写 token| adapter
