@@ -8,8 +8,8 @@
 
 从 [Releases](https://github.com/puyunfeng/dsh-desensitize/releases) 下载 `local-dsh-desensitize-<version>.tgz`（同页附 `SHA256SUMS`，用 `shasum -a 256 -c SHA256SUMS` 校验）。分发时使用打包好的 tarball，不需要源码目录：
 
-- **图形界面**：**Plugins → Add plugin**，填 tarball 的绝对路径，例如 `/path/to/local-dsh-desensitize-1.3.5.tgz`。
-- **命令行**：`dsh plugin --profile <profile> add /path/to/local-dsh-desensitize-1.3.5.tgz`；包装好后该 bundle 会被加入这个 profile 的 `dsh.profile.bundles`。
+- **图形界面**：**Plugins → Add plugin**，填 tarball 的绝对路径，例如 `/path/to/local-dsh-desensitize-1.3.7.tgz`。
+- **命令行**：`dsh plugin --profile <profile> add /path/to/local-dsh-desensitize-1.3.7.tgz`；包装好后该 bundle 会被加入这个 profile 的 `dsh.profile.bundles`。
 
 同一 profile 里已经装过同名包时，先移除旧包再安装；替换已加载的包需要重启 DSH。安装后打开 **Plugins**，确认“脱敏代理”一行存在并已启用，再到 **Configure** 检查两个文件路径。
 
@@ -17,14 +17,16 @@
 
 ## 工作方式
 
-1. 每次模型调用到达适配器边界（`adapterStream`）时，插件同步改写请求：
+1. 每次模型调用进入 `llm.stream()` 时，插件在 `llm/stream` waterfall **之前**（`streamWithRegistration` 边界）同步改写请求；因此其他处理请求的插件、适配器与提供方看到的都已经是标记：
    - 所有消息的文本块与推理块（可配置）、工具调用参数（可配置）中的敏感字符串；
    - 一次性调用的 `system` 提示词。
-2. 模型回复的分片在交给会话之前被扫描：**助手正文**中的标记替换回真实内容（推理内容与工具调用参数默认不还原，见配置）。
+2. 模型回复的分片在交给会话之前被扫描：**助手正文**中的标记替换回真实内容（推理内容与工具调用参数默认不还原，见配置）。还原放在 `llm/stream` 最外层，其他插件处理流时看到的仍是标记。
 3. 敏感清单与标记映射是两个文件：
 
    - **敏感清单**：一行一个必须替换的字符串，支持 `类型<TAB>字符串` 指定类型；`#` 开头为注释。
    - **映射文件**：插件自动维护的 `token -> 真实内容` 映射，决定同一内容永远得到同一个标记。它含明文真实内容，**文件权限创建为 `0600`，请勿分享或提交到版本库**。
+
+脱敏只改写内存中的请求副本：本地会话记录、界面与导出仍然保存真实内容。
 
 标记格式为：
 
@@ -96,7 +98,7 @@
 
 因此用 `grep BEFORE_REQUEST` / `grep AFTER_RESPONSE` 就能分别定位过滤前和过滤后的记录。请求与响应还带有 `provider`、`model`、`sessionId`、`purpose`、`finish`、`usage` 等字段。
 
-`BEFORE_REQUEST` 取自 `llm/stream` waterfall 收到的原始请求，在适配器边界脱敏之前记录，所以一定是过滤前内容。注意：`AFTER_RESPONSE` 中的推理内容与工具调用参数只有在开启 `restoreReasoningText` / `restoreToolArguments` 时才会被还原；默认只还原助手正文，因此这两处仍可能出现标记。
+`BEFORE_REQUEST` 在 `llm/stream` waterfall 之前、脱敏发生时记录，所以一定是过滤前内容。注意：`AFTER_RESPONSE` 中的推理内容与工具调用参数只有在开启 `restoreReasoningText` / `restoreToolArguments` 时才会被还原；默认只还原助手正文，因此这两处仍可能出现标记。
 
 日志默认写到 `$DSH_HOME/desensitize/desensitize.log`（`logPath` 可改），文件以 `0600` 创建；日志关闭时不会创建文件。开启后 Host 日志也会打印对应摘要（`desensitize: request #id BEFORE_REQUEST ...` 等）。
 
@@ -136,8 +138,9 @@ alice@example.com
 }
 ```
 
-- 插件在首次见到某个清单字符串时生成 token 并**原子写回**该文件（临时文件 + rename，权限 `0600`）。
-- 删除条目会让旧标记无法还原；删除整个文件会重新生成全部 token。
+- 只有实际命中模型请求的清单字符串才会分配 token 并**原子写回**该文件（临时文件 + rename，权限 `0600`）。仅编辑 `sensitive.txt`（包括输入过程中的中间内容）不会写入 `mapping.json`。
+- 从清单删除条目不会删除映射中的历史 token，旧标记仍可还原；需要让旧标记失效时，手动删除对应条目。删除整个文件会让所有 token 重新分配。
+- 历史版本可能留下输入过程中的中间条目；确认不再需要还原旧标记后，可备份并删除 `mapping.json`，token 会在下次命中时重新分配。
 - 手动编辑后请保持 `token` 唯一；被忽略的条目（缺字段、重复 token）会在日志中逐条警告。
 - 文件损坏（JSON 解析失败或缺少 `entries` 数组）时插件**拒绝加载**；运行中改坏时保留上一份映射并记录警告，修复后才会应用清单修改。
 
@@ -147,7 +150,8 @@ alice@example.com
 - 仅处理消息中的文本/推理块与工具调用参数，以及一次性 `system` 提示词；图片、文件附件与工具 schema 描述不处理。
 - 默认只还原**助手正文**。推理内容与工具调用参数中的标记会保留，因此若模型把标记写进文件或命令，文件里也会是标记。需要模型把真实值写进文件或命令时，设 `restoreToolArguments: true`（这会扩大提示注入的风险）。
 - 发往模型的请求被替换；本地会话记录保存的是真实内容（助手正文还原后入库），界面与导出因此显示原文。推理块与工具调用参数默认保留标记，除非开启对应还原项。
-- 实现依赖 DSH 的 `adapterStream`（备选 `streamWithRegistration`）边界。升级 DSH 后若两者都不存在，插件会**拒绝加载并报错**，而不是静默放行。
+- 脱敏在 `llm/stream` waterfall 之前完成，因此其他处理模型请求的插件看到的是标记；`agent/pre-step`、`tools/post-execute` 等更早阶段以及本地会话仍会看到原文。
+- 实现依赖 DSH 的 `streamWithRegistration`（备选 `adapterStream`）边界。前者能在 waterfall 之前脱敏；只有旧版退回 `adapterStream` 时，其他 `llm/stream` 监听器会先看到原文。升级 DSH 后若两者都不存在，插件会**拒绝加载并报错**，而不是静默放行。
 - 同一内容在所有消息中复用同一标记；若某个敏感值是另一个敏感值的子串，按最长优先匹配。
 
 ## 排错

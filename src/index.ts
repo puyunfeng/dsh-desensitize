@@ -86,6 +86,7 @@ interface HostContext {
   on(
     event: 'llm/stream',
     listener: (options: LlmRequest, next: () => AsyncIterable<StreamChunk>) => AsyncIterable<StreamChunk>,
+    options?: { prepend?: boolean },
   ): void
   on(event: 'loader/volatile-update', listener: () => void): void
   on(event: string, listener: (...args: never[]) => unknown): void
@@ -194,6 +195,7 @@ export function apply(ctx: HostContext, config: unknown): void {
   // 同一次模型调用的请求与响应日志共用同一个编号。
   let nextRequestId = 0
   const requestIds = new WeakMap<object, number>()
+  const callIds = new WeakMap<object, number>()
   const requestIdFor = (options: unknown): number => {
     if (options === null || typeof options !== 'object') return ++nextRequestId
     let id = requestIds.get(options)
@@ -204,52 +206,61 @@ export function apply(ctx: HostContext, config: unknown): void {
     return id
   }
 
-  // 打补丁到最终的适配器边界。`adapterStream` 在 `llm/stream` waterfall
-  // 之后运行，因此其他监听器仍看到未改动的循环请求，而提供方只收到脱敏内容。
-  ctx.effect(
-    () => patchDispatch(ctx.llm, (options) => desensitizer.maskRequest(options as LlmRequest)),
-    'desensitize: mask model requests',
-  )
-
-  // 在循环提交之前，还原模型输出中的标记；开启日志时同时记录原始输出与还原结果。
-  ctx.on('llm/stream', (options, next) => {
-    const source = next()
-    const current = desensitizer.settings
+  // 在 `llm/stream` waterfall 之前脱敏。`streamWithRegistration` 是
+  // `llm.stream()` 与 prepared call 共同进入 waterfall 的入口，因此先在这里
+  // 改写请求，其他 `llm/stream` 监听器、适配器和提供方都只会看到标记。
+  // 旧版 DSH 没有该方法时退回 `adapterStream`，此时脱敏发生在 waterfall 之后。
+  const maskAtBoundary = (options: unknown): unknown => {
+    const masked = desensitizer.maskRequest(options as LlmRequest)
     const id = requestIdFor(options)
-    // 请求日志在 waterfall 这里记录：拿到的是循环构建的原始请求，
-    // 不受适配器边界上可能残留的旧补丁影响。AFTER 用同一份脱敏结果。
-    if (current.logging) {
-      desensitizer.logRequest(options, desensitizer.maskRequest(options), id)
+    if (masked !== null && typeof masked === 'object') callIds.set(masked, id)
+    // 请求日志记录“过滤前”的原始请求与“过滤后”的标记结果，两者共用编号。
+    if (desensitizer.settings.logging) {
+      desensitizer.logRequest(options as LlmRequest, masked as LlmRequest, id)
     }
-    const restore =
-      desensitizer.enabled &&
-      desensitizer.byToken.size > 0 &&
-      (current.restoreAssistantText || current.restoreReasoningText || current.restoreToolArguments)
-    if (!restore && !current.logging) return source
-    let stream: AsyncIterable<StreamChunk> = source
-    if (current.logging) {
-      const raw = createStreamCollector()
-      const output = createStreamCollector()
-      stream = createTeeStream(stream, (chunk) => raw.push(chunk))
-      if (restore) stream = createRestoreStream(stream, desensitizer, current)
-      stream = createTeeStream(stream, (chunk) => output.push(chunk), () =>
-        desensitizer.logResponse(
-          {
-            id,
-            sessionId: options.sessionId,
-            purpose: options.purpose,
-            provider: options.provider,
-            model: options.model,
-          },
-          raw.snapshot(),
-          output.snapshot(),
-        ),
-      )
-    } else if (restore) {
-      stream = createRestoreStream(stream, desensitizer, current)
-    }
-    return stream
-  })
+    return masked
+  }
+  ctx.effect(() => patchDispatch(ctx.llm, maskAtBoundary), 'desensitize: mask model requests')
+
+  // 放在 waterfall 最外层：其他监听器处理的是带标记的模型输出，
+  // 标记在交给会话循环之前才还原。开启日志时同时记录原始输出与还原结果。
+  ctx.on(
+    'llm/stream',
+    (options, next) => {
+      const source = next()
+      const current = desensitizer.settings
+      const id = callIds.get(options) ?? requestIdFor(options)
+      const restore =
+        desensitizer.enabled &&
+        desensitizer.byToken.size > 0 &&
+        (current.restoreAssistantText || current.restoreReasoningText || current.restoreToolArguments)
+      if (!restore && !current.logging) return source
+      let stream: AsyncIterable<StreamChunk> = source
+      if (current.logging) {
+        const raw = createStreamCollector()
+        const output = createStreamCollector()
+        stream = createTeeStream(stream, (chunk) => raw.push(chunk))
+        if (restore) stream = createRestoreStream(stream, desensitizer, current)
+        stream = createTeeStream(stream, (chunk) => output.push(chunk), () =>
+          desensitizer.logResponse(
+            {
+              id,
+              sessionId: options.sessionId,
+              purpose: options.purpose,
+              provider: options.provider,
+              model: options.model,
+            },
+            raw.snapshot(),
+            output.snapshot(),
+          ),
+        )
+      } else if (restore) {
+        stream = createRestoreStream(stream, desensitizer, current)
+      }
+      return stream
+    },
+    { prepend: true },
+  )
 
   // 详情页快捷开关使用的轻量路由：读取/切换 logging，直接通过配置编辑器落盘，
   // 不经过 Settings 客户端/远程通道。Web 服务器在路由匹配前已做认证。

@@ -14,3 +14,4 @@ dist/
 sensitive.txt
 mapping.json
 desensitize.log
+logs/

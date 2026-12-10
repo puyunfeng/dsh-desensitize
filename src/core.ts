@@ -597,9 +597,15 @@ export class Desensitizer {
   private watching = false
   /** 当前清单中的敏感字符串数量。 */
   entryCount = -1
+  /** `真实内容 -> 清单类型`；首次命中时才分配 token。 */
+  private sensitiveTypes = new Map<string, string>()
+  /** 是否有已分配但尚未写回映射文件的条目。 */
+  private mappingDirty = false
   /** 上次日志写入失败的文本，用于避免重复刷屏。 */
   private logFailure = ''
-  private maskMatch = (match: string): string => this.byValue.get(match)?.marker ?? match
+  /** 上次映射写入失败的文本，用于避免重复刷屏。 */
+  private mappingFailure = ''
+  private maskMatch = (match: string): string => this.maskLiteral(match)
 
   /**
    * @param settings - 由 {@link normalizeSettings} 规范化后的设置。
@@ -610,7 +616,7 @@ export class Desensitizer {
     this.logger = logger
   }
 
-  /** 加载两个文件、分配 token，并开始监听修改。 */
+  /** 加载两个文件、建立脱敏索引，并开始监听修改。 */
   start(): void {
     this.ensureSensitiveFile()
     this.reload()
@@ -679,9 +685,9 @@ export class Desensitizer {
     fs.watchFile(this.settings.mappingPath, { interval, persistent: false }, onChange)
   }
 
-  /** 对重载去抖，避免一次保存触发多次读取。 */
+  /** 对重载去抖，避免一次保存触发多次读取；每次变化都重新计时。 */
   private scheduleReload(): void {
-    if (this.reloadTimer !== null) return
+    if (this.reloadTimer !== null) clearTimeout(this.reloadTimer)
     this.reloadTimer = setTimeout(() => {
       this.reloadTimer = null
       try {
@@ -709,19 +715,14 @@ export class Desensitizer {
       byValue.set(entry.value, entry)
       byToken.set(entry.token.toLowerCase(), entry)
     }
-    let dirty = false
-    for (const secret of entries) {
-      if (byValue.has(secret.value)) continue
-      const entry = this.createEntry(secret.type, secret.value, byToken)
-      mapping.entries.push(entry)
-      byValue.set(entry.value, entry)
-      byToken.set(entry.token.toLowerCase(), entry)
-      dirty = true
-    }
-    if (dirty) this.writeMapping(mapping)
+    // 不在重载时分配 token：正在编辑的清单会产生大量中间内容，
+    // 只有真正命中请求的字符串才写入映射文件。
+    const sensitiveTypes = new Map<string, string>()
+    for (const entry of entries) sensitiveTypes.set(entry.value, entry.type)
     this.mappingEntries = mapping.entries
     this.byValue = byValue
     this.byToken = byToken
+    this.sensitiveTypes = sensitiveTypes
     this.regex = this.buildRegex(entries)
     this.messageCache = new WeakMap()
     this.enabled = true
@@ -802,6 +803,35 @@ export class Desensitizer {
       for (let i = 0; i < tokenLength; i += 1) token += tokenAlphabet.charAt(randomInt(tokenAlphabet.length))
     } while (byToken.has(token.toLowerCase()))
     return { type, token, value, marker: this.renderMarker(type, token) }
+  }
+
+  /** 首次命中时分配并记录 token；之后复用同一标记。 */
+  private maskLiteral(match: string): string {
+    const existing = this.byValue.get(match)
+    if (existing !== undefined) return existing.marker
+    const type = this.sensitiveTypes.get(match) ?? classifyType(match, this.settings.defaultType)
+    const entry = this.createEntry(type, match, this.byToken)
+    this.mappingEntries.push(entry)
+    this.byValue.set(match, entry)
+    this.byToken.set(entry.token.toLowerCase(), entry)
+    this.mappingDirty = true
+    return entry.marker
+  }
+
+  /** 把本次请求新分配的标记原子写回映射文件；失败只告警，不阻塞脱敏。 */
+  private commitMapping(): void {
+    if (!this.mappingDirty) return
+    try {
+      this.writeMapping({ version: MAPPING_VERSION, entries: this.mappingEntries })
+      this.mappingDirty = false
+      this.mappingFailure = ''
+    } catch (error) {
+      const text = String(error)
+      if (this.mappingFailure !== text) {
+        this.mappingFailure = text
+        this.report('warn', `mapping write failed; new markers stay in memory: ${text}`)
+      }
+    }
   }
 
   /** 按类型与 token 渲染精确的标记文本。 */
@@ -1026,21 +1056,25 @@ export class Desensitizer {
   maskRequest<T extends object>(options: T): T {
     if (!this.enabled || this.regex === null) return options
     if (options === null || typeof options !== 'object') return options
-    const request = options as LlmRequest
-    let messages = request.messages
-    if (Array.isArray(messages)) {
-      let changed = false
-      const masked = messages.map((message) => {
-        const next = this.maskMessage(message)
-        if (next !== message) changed = true
-        return next
-      })
-      if (changed) messages = masked
+    try {
+      const request = options as LlmRequest
+      let messages = request.messages
+      if (Array.isArray(messages)) {
+        let changed = false
+        const masked = messages.map((message) => {
+          const next = this.maskMessage(message)
+          if (next !== message) changed = true
+          return next
+        })
+        if (changed) messages = masked
+      }
+      let system = request.system
+      if (typeof system === 'string') system = this.maskText(system)
+      if (messages === request.messages && system === request.system) return options
+      return { ...options, messages, ...(system === request.system ? {} : { system }) } as T
+    } finally {
+      this.commitMapping()
     }
-    let system = request.system
-    if (typeof system === 'string') system = this.maskText(system)
-    if (messages === request.messages && system === request.system) return options
-    return { ...options, messages, ...(system === request.system ? {} : { system }) } as T
   }
 
   /** 把标记主体（`类型-token`）解析为真实内容。 */
@@ -1244,9 +1278,10 @@ export interface LlmService {
 const dispatchPatches = new WeakMap<LlmService, { dispose(): void }>()
 
 /**
- * 在适配器边界脱敏每个请求。`adapterStream` 在 `llm/stream` waterfall
- * 之后运行，看到的是提供方将收到的精确请求；因此在这里脱敏既能保持
- * 请求对象（及其循环标识）对其他监听器不变，又能让模型只收到标记。
+ * 在 `llm/stream` waterfall 之前脱敏每个请求。`streamWithRegistration` 是
+ * `llm.stream()` 与 prepared call 共同进入 waterfall 的入口；先在这里改写
+ * 请求，其他 `llm/stream` 监听器、适配器与提供方都只会看到标记。旧版 DSH
+ * 没有该方法时退回 `adapterStream`，此时脱敏发生在 waterfall 之后。
  * @param llm - 已挂载的 `LlmRuntime` 服务。
  * @param mask - 同步请求变换函数。
  * @returns 恢复原方法的清理函数。
@@ -1258,12 +1293,12 @@ export function patchDispatch(llm: LlmService, mask: (options: unknown) => unkno
   const previous = dispatchPatches.get(llm)
   if (previous !== undefined) previous.dispose()
   const prototype = Object.getPrototypeOf(llm) as Record<string, unknown> | null
-  for (const key of ['adapterStream', 'streamWithRegistration'] as const) {
+  for (const key of ['streamWithRegistration', 'adapterStream'] as const) {
     if (typeof prototype?.[key] === 'function' && Object.prototype.hasOwnProperty.call(llm, key)) {
       delete llm[key]
     }
   }
-  for (const key of ['adapterStream', 'streamWithRegistration'] as const) {
+  for (const key of ['streamWithRegistration', 'adapterStream'] as const) {
     const prototypeMethod = prototype?.[key]
     const base: unknown = typeof prototypeMethod === 'function' ? prototypeMethod : llm[key]
     if (typeof base !== 'function') continue
