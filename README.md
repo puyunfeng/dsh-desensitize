@@ -188,12 +188,25 @@ npm run typecheck  # 只做类型检查，不写文件
 
 ## 打包
 
-`npm pack` 会通过 `prepack` 自动构建。重新打包发给其他客户端的 tarball：
+安装 [just](https://github.com/casey/just)（macOS：`brew install just`）后，用一条命令完成目录检查、构建与打包：
 
 ```sh
-npm pack --pack-destination ../dist   # 产出 local-dsh-desensitize-<version>.tgz
-shasum -a 256 ../dist/*.tgz > SHA256SUMS
+just run                            # 默认输出到 ../local-dsh-desensitize
+just run local-dsh-desensitize_tmp  # 自定义目录；不存在时自动创建
 ```
+
+目标目录相对仓库的父目录，也接受绝对路径；目录已存在时直接复用。命令会依次执行 `npm run build` 和 `npm pack --pack-destination <目录>`，产出 `local-dsh-desensitize-<version>.tgz`。
+
+等价的手动步骤：
+
+```sh
+mkdir -p ../local-dsh-desensitize
+npm run build
+npm pack --pack-destination ../local-dsh-desensitize
+shasum -a 256 ../local-dsh-desensitize/*.tgz > ../local-dsh-desensitize/SHA256SUMS
+```
+
+`npm pack` 会通过 `prepack` 自动构建，所以构建会出现两次；`just run` 同样如此。若目标目录中的 tarball 正被某个 profile 的 `file:` 依赖引用，覆盖同版本文件后需要重新安装该插件或同步锁文件。
 
 `package/files` 决定 tarball 内容（`dist/`、`cordis.patch.yml`、`locale/`、`README.md`、`INSTALL.md`、`icon.svg`）；升级版本时请同步修改 `package.json` 的 `version`，并新建对应 tag 与 Release。
 
