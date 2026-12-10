@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "types": [],
+    "declaration": false
+  },
+  "include": ["src/client.ts", "src/client-globals.d.ts"]
+}

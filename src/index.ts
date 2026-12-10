@@ -2,13 +2,14 @@
  * dsh-desensitize 插件包：在每次模型调用前脱敏清单中的敏感字符串，
  * 并在模型输出中还原对应标记。
  *
- * 本文件只做接线：脱敏、映射与还原逻辑见 `src/core.js`，
- * Plugins 下的配置页见 `client.js`。
+ * 本文件只做接线：脱敏、映射与还原逻辑见 `core.ts`，
+ * Plugins 下的配置页见 `client.ts`。
  * @module dsh-desensitize
  */
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
   Desensitizer,
   createRestoreStream,
@@ -18,30 +19,102 @@ import {
   defaultLogPath,
   normalizeSettings,
   patchDispatch,
-} from './src/core.js'
+} from './core.js'
+import type { LlmRequest, LlmService, Logger, StreamChunk } from './core.js'
 
 /** Cordis 插件标识。 */
 export const name = 'desensitize'
 
 /** 适配器边界属于 `llm` 服务。 */
-export const inject = ['llm']
+export const inject: string[] = ['llm']
 
-const DEFAULTS = { ...defaultFilePaths(), logPath: defaultLogPath() }
+const DEFAULT_PATHS = { ...defaultFilePaths(), logPath: defaultLogPath() }
+
+/** schemastery 的字段构造器；只描述本插件用到的链式方法。 */
+interface SchemaField<T> {
+  default(value: T): SchemaField<T>
+  volatile(): SchemaField<T>
+  description(text: string): SchemaField<T>
+}
+
+/** schemastery 的根对象；插件从运行中的 profile 或安装目录动态加载它。 */
+interface SchemaFactory {
+  string(): SchemaField<string>
+  boolean(): SchemaField<boolean>
+  number(): SchemaField<number>
+  object(shape: Record<string, unknown>): unknown
+}
+
+/** `connection` 服务中用于复用 Host/Origin 校验的部分。 */
+interface ConnectionService {
+  requestRejection(request: Request): number | undefined
+}
+
+/** Host 的 Web 服务器路由。 */
+interface WebServerRoute {
+  kind: 'exact'
+  path: string
+  handler(request: IncomingMessage, response: ServerResponse): void
+}
+
+interface WebServer {
+  register(route: WebServerRoute): () => void
+}
+
+/** 插件配置写入器。 */
+interface ConfigEditor {
+  edit(
+    entry: unknown,
+    update: (current: Record<string, unknown> | undefined) => Record<string, unknown>,
+  ): Promise<void>
+}
+
+/** `ctx.inject(['webServer', 'configEditor'], …)` 注入的服务。 */
+interface WebServices {
+  webServer: WebServer
+  configEditor: ConfigEditor
+}
+
+/**
+ * 插件使用的 Host 上下文（Cordis）。只声明本插件实际用到的能力，
+ * 避免在包里依赖 Harness 的内部类型。
+ */
+interface HostContext {
+  logger?: Logger
+  llm: LlmService
+  effect(callback: () => (() => void) | void, label?: string): void
+  on(
+    event: 'llm/stream',
+    listener: (options: LlmRequest, next: () => AsyncIterable<StreamChunk>) => AsyncIterable<StreamChunk>,
+  ): void
+  on(event: 'loader/volatile-update', listener: () => void): void
+  on(event: string, listener: (...args: never[]) => unknown): void
+  inject(dependencies: readonly string[], apply: (ctx: HostContext & WebServices) => void): void
+  get(service: 'connection'): ConnectionService | undefined
+  get(service: string): unknown
+  fiber?: { entry?: unknown }
+}
+
+function isSchemaFactory(value: unknown): value is SchemaFactory {
+  // schemastery 的根导出是一个函数（同时带有 `object` 等构造方法）。
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false
+  return typeof (value as { object?: unknown }).object === 'function'
+}
 
 /**
  * 从正在运行的 profile 或安装目录加载 schemastery。Config schema 让
  * Plugins 页能为两个 volatile 路径字段显示表单；即使没有它，插件仍会
  * 依据原始行配置进行脱敏。
  */
-async function loadSchemastery() {
+async function loadSchemastery(): Promise<SchemaFactory | undefined> {
   for (const base of [process.env.DSH_PROFILE_DIR, process.env.DSH_INSTALL_DIR]) {
     if (typeof base !== 'string' || base.trim().length === 0) continue
     try {
       const require = createRequire(path.join(base, 'package.json'))
       const file = require.resolve('@deepseek-ai/schemastery')
-      const loaded = await import(pathToFileURL(file).href)
-      const schema = loaded.default ?? loaded
-      if (typeof schema?.object === 'function') return schema
+      const loaded: unknown = await import(pathToFileURL(file).href)
+      const schema = (loaded as { default?: unknown }).default ?? loaded
+      if (isSchemaFactory(schema)) return schema
     } catch {
       // 继续尝试下一个目录；即使没有表单 schema，插件本身仍可正常脱敏。
     }
@@ -49,56 +122,60 @@ async function loadSchemastery() {
   return undefined
 }
 
-const z = await loadSchemastery()
-
 /**
  * 插件配置 schema。`sensitiveListPath` 与 `mappingPath` 是 volatile 字段，
  * 因此可以在 Plugins 页编辑并即时生效，无需重启插件；其余字段仍在
  * `cordis.patch.yml` 中配置。
  */
-export const Config = z?.object({
-  sensitiveListPath: z
-    .string()
-    .default(DEFAULTS.sensitiveListPath)
-    .volatile()
-    .description('Sensitive list file: one literal string per line.'),
-  mappingPath: z
-    .string()
-    .default(DEFAULTS.mappingPath)
-    .volatile()
-    .description('Marker mapping file maintained by the plugin.'),
-  logging: z
-    .boolean()
-    .default(false)
-    .volatile()
-    .description('Write request and response records to the log file.'),
-  logPath: z
-    .string()
-    .default(DEFAULTS.logPath)
-    .volatile()
-    .description('Log file written while logging is enabled.'),
-  prefix: z.string().description('Marker prefix.'),
-  suffix: z.string().description('Marker suffix.'),
-  defaultType: z.string().description('Marker type used when none is inferred.'),
-  tokenLength: z.number().description('Random token length.'),
-  tokenAlphabet: z.string().description('Characters used to generate tokens.'),
-  maskReasoningText: z.boolean().description('Mask reasoning blocks.'),
-  maskToolArguments: z.boolean().description('Mask tool-call arguments.'),
-  restoreAssistantText: z.boolean().description('Restore markers in assistant text.'),
-  restoreReasoningText: z.boolean().description('Restore markers in reasoning blocks.'),
-  restoreToolArguments: z.boolean().description('Restore markers in tool-call arguments.'),
-  reloadIntervalMs: z.number().description('Polling interval for both files.'),
-  maxPendingChars: z.number().description('Largest unfinished marker buffered while streaming.'),
-  logMaxChars: z.number().description('Largest logged text field, in characters.'),
-  logMaxBytes: z.number().description('Largest one log line, in bytes.'),
-})
+function configure(schema: SchemaFactory): unknown {
+  return schema.object({
+    sensitiveListPath: schema
+      .string()
+      .default(DEFAULT_PATHS.sensitiveListPath)
+      .volatile()
+      .description('Sensitive list file: one literal string per line.'),
+    mappingPath: schema
+      .string()
+      .default(DEFAULT_PATHS.mappingPath)
+      .volatile()
+      .description('Marker mapping file maintained by the plugin.'),
+    logging: schema
+      .boolean()
+      .default(false)
+      .volatile()
+      .description('Write request and response records to the log file.'),
+    logPath: schema
+      .string()
+      .default(DEFAULT_PATHS.logPath)
+      .volatile()
+      .description('Log file written while logging is enabled.'),
+    prefix: schema.string().description('Marker prefix.'),
+    suffix: schema.string().description('Marker suffix.'),
+    defaultType: schema.string().description('Marker type used when none is inferred.'),
+    tokenLength: schema.number().description('Random token length.'),
+    tokenAlphabet: schema.string().description('Characters used to generate tokens.'),
+    maskReasoningText: schema.boolean().description('Mask reasoning blocks.'),
+    maskToolArguments: schema.boolean().description('Mask tool-call arguments.'),
+    restoreAssistantText: schema.boolean().description('Restore markers in assistant text.'),
+    restoreReasoningText: schema.boolean().description('Restore markers in reasoning blocks.'),
+    restoreToolArguments: schema.boolean().description('Restore markers in tool-call arguments.'),
+    reloadIntervalMs: schema.number().description('Polling interval for both files.'),
+    maxPendingChars: schema.number().description('Largest unfinished marker buffered while streaming.'),
+    logMaxChars: schema.number().description('Largest logged text field, in characters.'),
+    logMaxBytes: schema.number().description('Largest one log line, in bytes.'),
+  })
+}
+
+const z = await loadSchemastery()
+
+export const Config: unknown = z === undefined ? undefined : configure(z)
 
 /**
  * 挂载脱敏代理。
  * @param ctx - 持有 `llm` 服务的 Host 上下文。
  * @param config - Loader 行配置；未提供的字段使用默认值。
  */
-export function apply(ctx, config) {
+export function apply(ctx: HostContext, config: unknown): void {
   const settings = normalizeSettings(config)
   const desensitizer = new Desensitizer(settings, ctx.logger)
   desensitizer.start()
@@ -116,8 +193,8 @@ export function apply(ctx, config) {
 
   // 同一次模型调用的请求与响应日志共用同一个编号。
   let nextRequestId = 0
-  const requestIds = new WeakMap()
-  const requestIdFor = (options) => {
+  const requestIds = new WeakMap<object, number>()
+  const requestIdFor = (options: unknown): number => {
     if (options === null || typeof options !== 'object') return ++nextRequestId
     let id = requestIds.get(options)
     if (id === undefined) {
@@ -130,7 +207,7 @@ export function apply(ctx, config) {
   // 打补丁到最终的适配器边界。`adapterStream` 在 `llm/stream` waterfall
   // 之后运行，因此其他监听器仍看到未改动的循环请求，而提供方只收到脱敏内容。
   ctx.effect(
-    () => patchDispatch(ctx.llm, (options) => desensitizer.maskRequest(options)),
+    () => patchDispatch(ctx.llm, (options) => desensitizer.maskRequest(options as LlmRequest)),
     'desensitize: mask model requests',
   )
 
@@ -149,25 +226,27 @@ export function apply(ctx, config) {
       desensitizer.byToken.size > 0 &&
       (current.restoreAssistantText || current.restoreReasoningText || current.restoreToolArguments)
     if (!restore && !current.logging) return source
-    let stream = source
-    const raw = current.logging ? createStreamCollector() : undefined
-    const output = current.logging ? createStreamCollector() : undefined
-    if (raw !== undefined) stream = createTeeStream(stream, (chunk) => raw.push(chunk))
-    if (restore) stream = createRestoreStream(stream, desensitizer, current)
-    if (output !== undefined) {
+    let stream: AsyncIterable<StreamChunk> = source
+    if (current.logging) {
+      const raw = createStreamCollector()
+      const output = createStreamCollector()
+      stream = createTeeStream(stream, (chunk) => raw.push(chunk))
+      if (restore) stream = createRestoreStream(stream, desensitizer, current)
       stream = createTeeStream(stream, (chunk) => output.push(chunk), () =>
         desensitizer.logResponse(
           {
             id,
-            sessionId: options?.sessionId,
-            purpose: options?.purpose,
-            provider: options?.provider,
-            model: options?.model,
+            sessionId: options.sessionId,
+            purpose: options.purpose,
+            provider: options.provider,
+            model: options.model,
           },
           raw.snapshot(),
           output.snapshot(),
         ),
       )
+    } else if (restore) {
+      stream = createRestoreStream(stream, desensitizer, current)
     }
     return stream
   })
@@ -181,7 +260,7 @@ export function apply(ctx, config) {
           kind: 'exact',
           path: '/desensitize/logging',
           handler: (request, response) => {
-            const send = (status, payload) => {
+            const send = (status: number, payload: Record<string, unknown>): void => {
               response.statusCode = status
               response.setHeader('content-type', 'application/json; charset=utf-8')
               response.setHeader('cache-control', 'no-store')
@@ -194,7 +273,7 @@ export function apply(ctx, config) {
               send(503, { ok: false, error: 'connection service unavailable' })
               return
             }
-            let rejection
+            let rejection: number | undefined
             try {
               const headers = new Headers()
               for (const [key, value] of Object.entries(request.headers)) {
@@ -203,7 +282,10 @@ export function apply(ctx, config) {
               }
               const authority = request.headers.host ?? 'localhost'
               rejection = connection.requestRejection(
-                new Request(`http://${authority}${request.url ?? '/'}`, { method: request.method, headers }),
+                new Request(`http://${authority}${request.url ?? '/'}`, {
+                  method: request.method,
+                  headers,
+                }),
               )
             } catch {
               rejection = 403
@@ -224,11 +306,11 @@ export function apply(ctx, config) {
               try {
                 let body = ''
                 for await (const chunk of request) {
-                  body += chunk
+                  body += String(chunk)
                   if (body.length > 4096) throw new Error('request body too large')
                 }
-                const parsed = body.length === 0 ? {} : JSON.parse(body)
-                const enabled = parsed?.enabled === true
+                const parsed = body.length === 0 ? {} : (JSON.parse(body) as unknown)
+                const enabled = (parsed as { enabled?: unknown }).enabled === true
                 const entry = ctx.fiber?.entry
                 if (entry === undefined) throw new Error('plugin entry unavailable')
                 await webCtx.configEditor.edit(entry, (current) => ({

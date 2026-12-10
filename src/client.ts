@@ -6,18 +6,106 @@
  * 因此保存后无需重启插件即可生效。
  *
  * 这是普通的模块加载器模块：只引入 React，运行时不依赖 Harness Client 包。
+ * DSH 以 classic script 加载该文件，因此除 `__ModuleLoader__.load` 外的所有
+ * 代码都放在 factory 内，避免与其他插件的全局绑定冲突。
  */
+
+/** 浏览器模块加载器注入的全局；DSH Web 外壳在启动时创建它。 */
+interface ModuleLoader {
+  load(definition: { id: string; factory(require: (id: string) => unknown): unknown }): void
+}
+
+interface Window {
+  __ModuleLoader__: ModuleLoader
+}
+
+/** `require('react')` 在运行时返回的模块形状。 */
+type ReactRuntime = ClientReactRuntime
+
+type Translate = (key: string) => string
+type ChangeEvent<T> = ClientChangeEvent<T>
+type ComponentType<P> = ClientComponentType<P>
+type CSSProperties = ClientCSSProperties
+type ReactElement = ClientReactElement
+
+type Field = 'sensitiveListPath' | 'mappingPath' | 'logPath'
+
+interface ConfigDraft {
+  sensitiveListPath: string
+  mappingPath: string
+  logPath: string
+  logging: boolean
+}
+
+type Notice = 'saved' | 'rejected' | 'failed'
+
+type ConfigOperation =
+  | { op: 'set'; path: string[]; value: unknown }
+  | { op: 'unset'; path: string[] }
+
+interface FormSnapshot {
+  status?: string
+  value?: Record<string, unknown>
+  base?: Record<string, unknown>
+  user?: Record<string, unknown>
+  revision?: number
+  writable?: boolean
+}
+
+/** Plugins 页传入的设置表单服务。 */
+interface ConfigFormApi {
+  state: FormSnapshot
+  mutate(operations: ConfigOperation[], revision?: number): Promise<boolean>
+}
+
+interface ConfigFormProps {
+  t: Translate
+  form: ConfigFormApi
+}
+
+interface PluginConfigProps {
+  view?: string
+  t: Translate
+  form?: ConfigFormApi
+}
+
+interface BundleSubject {
+  kind?: string
+  pkg?: { name?: string }
+}
+
+interface LogToggleProps {
+  t: Translate
+  subject?: BundleSubject
+}
+
+interface LocaleService {
+  register(namespace: string, dictionaries: { zh: Record<string, string>; en: Record<string, string> }): unknown
+}
+
+interface SlotsService {
+  inject(slot: string, callback: () => unknown): void
+  register(options: Record<string, unknown>, component: ComponentType<any>): unknown
+}
+
+/** 浏览器端插件上下文（Cordis 的 Client 侧）。 */
+interface ClientContext {
+  effect(callback: () => unknown, label?: string): void
+  locale: LocaleService
+  slots: SlotsService
+}
+
 window.__ModuleLoader__.load({
   id: '@local/dsh-desensitize',
   factory(require) {
-    const React = require('react')
+    const React = require('react') as ReactRuntime
     const h = React.createElement
 
     const NS = 'desensitize'
     const ROW_KEY = '@local/dsh-desensitize#desensitize'
-    const FIELDS = ['sensitiveListPath', 'mappingPath', 'logPath']
+    const FIELDS: readonly Field[] = ['sensitiveListPath', 'mappingPath', 'logPath']
 
-    const zh = {
+    const zh: Record<string, string> = {
       summary: '配置脱敏清单、标记映射与日志',
       sensitiveListPath: '敏感清单文件',
       mappingPath: '标记映射文件',
@@ -31,7 +119,8 @@ window.__ModuleLoader__.load({
       logToggleHint: '快捷开启或关闭输入/输出日志',
       hint: '清单每行一个必须替换的字符串；标记映射由插件自动维护。修改清单后约 1 秒生效。',
       clearHint: '清空某一项并保存会恢复为默认路径；路径变更后立即重新加载。',
-      logHint: '开启后，每次模型调用会按顺序写四行 JSONL：BEFORE_REQUEST（过滤前请求）、AFTER_REQUEST（过滤后请求）、BEFORE_RESPONSE（过滤前响应）、AFTER_RESPONSE（过滤后响应）。日志含真实内容，请勿分享。',
+      logHint:
+        '开启后，每次模型调用会按顺序写四行 JSONL：BEFORE_REQUEST（过滤前请求）、AFTER_REQUEST（过滤后请求）、BEFORE_RESPONSE（过滤前响应）、AFTER_RESPONSE（过滤后响应）。日志含真实内容，请勿分享。',
       defaults: '默认目录：$DSH_HOME/desensitize（通常为 ~/.dsh/desensitize）。',
       save: '保存',
       saving: '保存中…',
@@ -44,7 +133,7 @@ window.__ModuleLoader__.load({
       readonly: '当前 profile 不允许写入配置。',
     }
 
-    const en = {
+    const en: Record<string, string> = {
       summary: 'Configure the sensitive list, marker mapping, and log',
       sensitiveListPath: 'Sensitive list file',
       mappingPath: 'Marker mapping file',
@@ -58,7 +147,8 @@ window.__ModuleLoader__.load({
       logToggleHint: 'Quickly turn request/response logging on or off',
       hint: 'One literal string per line; the marker mapping is maintained by the plugin. List edits apply in about a second.',
       clearHint: 'Clearing a field restores the default path; a changed path reloads immediately.',
-      logHint: 'When enabled, every model call appends four JSONL lines: BEFORE_REQUEST, AFTER_REQUEST, BEFORE_RESPONSE, AFTER_RESPONSE. The log contains real content; do not share it.',
+      logHint:
+        'When enabled, every model call appends four JSONL lines: BEFORE_REQUEST, AFTER_REQUEST, BEFORE_RESPONSE, AFTER_RESPONSE. The log contains real content; do not share it.',
       defaults: 'Default directory: $DSH_HOME/desensitize (usually ~/.dsh/desensitize).',
       save: 'Save',
       saving: 'Saving…',
@@ -147,13 +237,13 @@ window.__ModuleLoader__.load({
         borderRadius: '50%',
         background: 'var(--dsw-alias-label-tertiary, rgba(128,128,128,0.6))',
       },
-    }
+    } satisfies Record<string, CSSProperties>
 
-    function textValue(value) {
+    function textValue(value: unknown): string {
       return typeof value === 'string' ? value : ''
     }
 
-    function currentValues(value) {
+    function currentValues(value: Record<string, unknown>): ConfigDraft {
       return {
         sensitiveListPath: textValue(value.sensitiveListPath),
         mappingPath: textValue(value.mappingPath),
@@ -162,13 +252,28 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function DesensitizeConfig(props) {
+    function isRecord(value: unknown): value is Record<string, unknown> {
+      return value !== null && typeof value === 'object'
+    }
+
+    /**
+     * 详情页头部的快捷日志开关。只在 bundle 详情页、且只对 @local/dsh-desensitize
+     * 渲染。读写走宿主注册的 /desensitize/logging 路由，不依赖 Settings 远程通道。
+     */
+    const LOG_ENDPOINT = 'desensitize/logging'
+
+    function logUrl(): string {
+      const base = typeof document === 'undefined' ? 'http://localhost/' : document.baseURI
+      return new URL(LOG_ENDPOINT, base).href
+    }
+
+    function DesensitizeConfig(props: PluginConfigProps): ReactElement {
       if (props.view === 'summary') return h('span', null, props.t('summary'))
       if (props.form === undefined) return h('p', { style: styles.note }, props.t('unavailable'))
       return h(ConfigForm, { t: props.t, form: props.form })
     }
 
-    function ConfigForm(props) {
+    function ConfigForm(props: ConfigFormProps): ReactElement {
       const { t, form } = props
       const snapshot = form.state
       const value = snapshot.value ?? {}
@@ -176,9 +281,9 @@ window.__ModuleLoader__.load({
       const user = snapshot.user ?? {}
       const revision = snapshot.revision
       const current = currentValues(value)
-      const [draft, setDraft] = React.useState(current)
+      const [draft, setDraft] = React.useState<ConfigDraft>(current)
       const [busy, setBusy] = React.useState(false)
-      const [notice, setNotice] = React.useState(null)
+      const [notice, setNotice] = React.useState<Notice | null>(null)
       const listId = React.useId()
       const mappingId = React.useId()
       const logId = React.useId()
@@ -198,18 +303,17 @@ window.__ModuleLoader__.load({
       const writable = snapshot.writable !== false
       const changed =
         FIELDS.some((field) => draft[field].trim() !== current[field]) || draft.logging !== current.logging
-      const overridden =
-        FIELDS.some((field) => user[field] !== undefined) || user.logging !== undefined
+      const overridden = FIELDS.some((field) => user[field] !== undefined) || user.logging !== undefined
 
-      const edit = (field) => (event) => {
+      const edit = (field: Field) => (event: ChangeEvent<HTMLInputElement>): void => {
         const next = event.currentTarget.value
         setNotice(null)
         setDraft((previous) => ({ ...previous, [field]: next }))
       }
 
-      const save = async () => {
+      const save = async (): Promise<void> => {
         if (busy || !writable) return
-        const ops = []
+        const ops: ConfigOperation[] = []
         for (const field of FIELDS) {
           const next = draft[field].trim()
           if (next === current[field]) continue
@@ -229,13 +333,13 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const reset = async () => {
+      const reset = async (): Promise<void> => {
         if (busy || !writable) return
         setBusy(true)
         setNotice(null)
         try {
           const accepted = await form.mutate(
-            [...FIELDS, 'logging'].map((field) => ({ op: 'unset', path: [field] })),
+            [...FIELDS, 'logging'].map((field) => ({ op: 'unset' as const, path: [field] })),
             revision,
           )
           setNotice(accepted ? 'saved' : 'rejected')
@@ -295,7 +399,7 @@ window.__ModuleLoader__.load({
               checked: draft.logging,
               disabled: busy || !writable,
               'aria-describedby': logHintId,
-              onChange: (event) => {
+              onChange: (event: ChangeEvent<HTMLInputElement>) => {
                 const next = event.currentTarget.checked
                 setNotice(null)
                 setDraft((previous) => ({ ...previous, logging: next }))
@@ -363,18 +467,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /**
-     * 详情页头部的快捷日志开关。只在 bundle 详情页、且只对 @local/dsh-desensitize
-     * 渲染。读写走宿主注册的 /desensitize/logging 路由，不依赖 Settings 远程通道。
-     */
-    const LOG_ENDPOINT = 'desensitize/logging'
-
-    function logUrl() {
-      const base = typeof document === 'undefined' ? 'http://localhost/' : document.baseURI
-      return new URL(LOG_ENDPOINT, base).href
-    }
-
-    function LogToggle(props) {
+    function LogToggle(props: LogToggleProps): ReactElement | null {
       const { t, subject } = props
       const match =
         subject !== undefined &&
@@ -382,7 +475,7 @@ window.__ModuleLoader__.load({
         subject.kind === 'bundle' &&
         subject.pkg !== undefined &&
         subject.pkg.name === '@local/dsh-desensitize'
-      const [enabled, setEnabled] = React.useState(undefined)
+      const [enabled, setEnabled] = React.useState<boolean | undefined>(undefined)
       const [busy, setBusy] = React.useState(false)
       const [failed, setFailed] = React.useState(false)
       const [errorText, setErrorText] = React.useState('')
@@ -391,8 +484,8 @@ window.__ModuleLoader__.load({
         let alive = true
         fetch(logUrl(), { credentials: 'same-origin' })
           .then((response) => (response.ok ? response.json() : undefined))
-          .then((body) => {
-            if (alive && body !== undefined && typeof body.enabled === 'boolean') setEnabled(body.enabled)
+          .then((body: unknown) => {
+            if (alive && isRecord(body) && typeof body.enabled === 'boolean') setEnabled(body.enabled)
           })
           .catch(() => {})
         return () => {
@@ -402,7 +495,7 @@ window.__ModuleLoader__.load({
 
       if (!match) return null
 
-      const toggle = async () => {
+      const toggle = async (): Promise<void> => {
         if (busy) return
         const next = enabled !== true
         setBusy(true)
@@ -415,13 +508,13 @@ window.__ModuleLoader__.load({
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ enabled: next }),
           })
-          const body = await response.json().catch(() => undefined)
-          if (response.ok && body !== undefined && body.ok === true) {
+          const body: unknown = await response.json().catch(() => undefined)
+          if (response.ok && isRecord(body) && body.ok === true) {
             setEnabled(body.enabled === true)
           } else {
             setFailed(true)
             setErrorText(
-              body !== undefined && typeof body.error === 'string'
+              isRecord(body) && typeof body.error === 'string'
                 ? body.error.slice(0, 200)
                 : `HTTP ${response.status}`,
             )
@@ -434,8 +527,7 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const label =
-        enabled === undefined ? 'logLoading' : failed ? 'logToggleFailed' : enabled ? 'logOn' : 'logOff'
+      const label = enabled === undefined ? 'logLoading' : failed ? 'logToggleFailed' : enabled ? 'logOn' : 'logOff'
 
       return h(
         'button',
@@ -473,7 +565,7 @@ window.__ModuleLoader__.load({
 
     const inject = ['slots', 'locale']
 
-    function apply(ctx) {
+    function apply(ctx: ClientContext): void {
       ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'desensitize: dictionaries')
       ctx.slots.inject('plugins.row.config', () =>
         ctx.slots.register(
@@ -495,7 +587,8 @@ window.__ModuleLoader__.load({
             order: 20,
             locale: NS,
           },
-          (ownerProps) => h(LogToggle, { t: ownerProps.t, subject: ownerProps.subject }),
+          (ownerProps: { t: Translate; subject?: BundleSubject }) =>
+            h(LogToggle, { t: ownerProps.t, subject: ownerProps.subject }),
         ),
       )
     }

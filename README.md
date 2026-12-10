@@ -8,10 +8,12 @@
 
 从 [Releases](https://github.com/puyunfeng/dsh-desensitize/releases) 下载 `local-dsh-desensitize-<version>.tgz`（同页附 `SHA256SUMS`，用 `shasum -a 256 -c SHA256SUMS` 校验）。分发时使用打包好的 tarball，不需要源码目录：
 
-- **图形界面**：**Plugins → Add plugin**，填 tarball 的绝对路径，例如 `/path/to/local-dsh-desensitize-1.3.4.tgz`。
-- **命令行**：`dsh plugin --profile <profile> add /path/to/local-dsh-desensitize-1.3.4.tgz`；包装好后该 bundle 会被加入这个 profile 的 `dsh.profile.bundles`。
+- **图形界面**：**Plugins → Add plugin**，填 tarball 的绝对路径，例如 `/path/to/local-dsh-desensitize-1.3.5.tgz`。
+- **命令行**：`dsh plugin --profile <profile> add /path/to/local-dsh-desensitize-1.3.5.tgz`；包装好后该 bundle 会被加入这个 profile 的 `dsh.profile.bundles`。
 
 同一 profile 里已经装过同名包时，先移除旧包再安装；替换已加载的包需要重启 DSH。安装后打开 **Plugins**，确认“脱敏代理”一行存在并已启用，再到 **Configure** 检查两个文件路径。
+
+校验、升级、卸载与排错的完整步骤见 [INSTALL.md](INSTALL.md)。
 
 ## 工作方式
 
@@ -163,13 +165,35 @@ alice@example.com
 - `$DSH_HOME/desensitize` 下的清单与映射文件不会自动删除；重新安装后会复用已有 token。
 - 需要彻底清除时，删除这两个文件即可。
 
+## 开发
+
+源码使用 TypeScript，位于 `src/`：
+
+| 文件 | 作用 |
+| --- | --- |
+| `src/core.ts` | 脱敏核心：清单解析、标记映射、请求脱敏与流式还原 |
+| `src/index.ts` | Host 插件入口：订阅 `llm/stream`、改写适配器边界、注册日志路由 |
+| `src/client.ts` | 浏览器端配置页与详情页日志开关 |
+| `src/client-globals.d.ts` | 浏览器端的 React 类型桥接 |
+
+构建产物输出到 `dist/`（已加入 `.gitignore`）：
+
+```sh
+npm install
+npm run build      # tsc -> dist/
+npm run typecheck  # 只做类型检查，不写文件
+```
+
+`dist/client.js` 必须是 classic script：DSH 用 `<script src>` 直接加载它，因此该文件不能出现顶层 `import` / `export`。客户端由 `tsconfig.client.json` 单独编译，并通过 `src/client-globals.d.ts` 使用官方 React 类型而保持脚本形态。
+
 ## 打包
 
-本仓库只包含插件源码，测试套件不随仓库发布。重新打包发给其他客户端的 tarball：
+`npm pack` 会通过 `prepack` 自动构建。重新打包发给其他客户端的 tarball：
 
 ```sh
 npm pack --pack-destination ../dist   # 产出 local-dsh-desensitize-<version>.tgz
 shasum -a 256 ../dist/*.tgz > SHA256SUMS
 ```
 
-`package/files` 决定 tarball 内容；升级版本时请同步修改 `package.json` 的 `version`，并新建对应 tag 与 Release。
+`package/files` 决定 tarball 内容（`dist/`、`cordis.patch.yml`、`locale/`、`README.md`、`INSTALL.md`、`icon.svg`）；升级版本时请同步修改 `package.json` 的 `version`，并新建对应 tag 与 Release。
+

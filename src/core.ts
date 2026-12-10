@@ -26,8 +26,37 @@ const SENSITIVE_TEMPLATE = `# dsh-desensitize 敏感清单
 # 未指定类型时会自动推断（密码/地址/邮箱/电话/身份证/银行卡/路径/敏感）。
 `
 
+/** 规范化后的插件设置。 */
+export interface Settings {
+  prefix: string
+  suffix: string
+  defaultType: string
+  tokenLength: number
+  tokenAlphabet: string
+  sensitiveListPath: string
+  mappingPath: string
+  logPath: string
+  logging: boolean
+  logMaxChars: number
+  logMaxBytes: number
+  maskReasoningText: boolean
+  maskToolArguments: boolean
+  restoreAssistantText: boolean
+  restoreReasoningText: boolean
+  restoreToolArguments: boolean
+  reloadIntervalMs: number
+  maxPendingChars: number
+}
+
+/** 日志器接口；DSH 的 `ctx.logger` 满足该结构。 */
+export interface Logger {
+  info(message: string): void
+  warn(message: string): void
+  error(message: string): void
+}
+
 /** 默认配置值；均可在 cordis.patch.yml 中覆盖。 */
-export const DEFAULTS = Object.freeze({
+export const DEFAULTS: Readonly<Settings> = Object.freeze({
   prefix: '#脱敏#',
   suffix: '-#脱敏#',
   defaultType: '敏感',
@@ -49,7 +78,7 @@ export const DEFAULTS = Object.freeze({
 })
 
 /** 未显式指定类型时，用于推断标记类型的正则规则。 */
-const TYPE_PATTERNS = [
+const TYPE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^[a-z][a-z0-9+.-]*:\/\//i, '地址'],
   [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, '邮箱'],
   [/^\d{1,3}(?:\.\d{1,3}){3}$/, '地址'],
@@ -61,7 +90,7 @@ const TYPE_PATTERNS = [
 ]
 
 /** 本插件认识的配置键；其他键说明配置写错了。 */
-const CONFIG_KEYS = new Set([
+const CONFIG_KEYS: ReadonlySet<string> = new Set([
   'prefix',
   'suffix',
   'defaultType',
@@ -82,14 +111,126 @@ const CONFIG_KEYS = new Set([
   'logMaxBytes',
 ])
 
+/** 清单中的一条敏感字符串。 */
+export interface SensitiveEntry {
+  type: string
+  value: string
+}
+
+/** 映射文件中的一条稳定标记。 */
+export interface MappingEntry {
+  type: string
+  token: string
+  value: string
+  marker: string
+}
+
+/** 映射文件的磁盘结构。 */
+export interface MappingFile {
+  version: number
+  entries: MappingEntry[]
+}
+
+/** 模型消息中的一个内容块；只关心与脱敏有关的字段。 */
+export interface ContentBlock {
+  type: string
+  text?: string
+  id?: string
+  name?: string
+  arguments?: string
+  [key: string]: unknown
+}
+
+/** 一条模型消息。 */
+export interface LlmMessage {
+  role?: string
+  content?: readonly ContentBlock[]
+  [key: string]: unknown
+}
+
+/** 一次模型请求中本插件会读取的字段。 */
+export interface LlmRequest {
+  messages?: readonly LlmMessage[]
+  system?: string
+  sessionId?: string
+  purpose?: string
+  provider?: string
+  model?: string
+  [key: string]: unknown
+}
+
+/** 模型流分片；本插件只识别其中一部分 `type`。 */
+export interface StreamChunk {
+  type: string
+  index?: number
+  text?: string
+  id?: string
+  name?: string
+  argumentsDelta?: string
+  block?: ContentBlock
+  usage?: unknown
+  reason?: unknown
+  [key: string]: unknown
+}
+
+/** 收集器累计出的一次工具调用。 */
+export interface ToolCallSnapshot {
+  id: string
+  name: string
+  arguments: string
+}
+
+/** 收集器累计出的一次响应。 */
+export interface StreamSnapshot {
+  text: string
+  reasoning: string
+  toolCalls: ToolCallSnapshot[]
+  finish?: unknown
+  usage?: unknown
+}
+
+/** 从模型流累计可读输出的收集器。 */
+export interface StreamCollector {
+  push(chunk: StreamChunk): void
+  snapshot(): StreamSnapshot
+}
+
+/** 响应日志中的调用元数据。 */
+export interface ResponseMeta {
+  id?: number
+  sessionId?: string
+  purpose?: string
+  provider?: string
+  model?: string
+}
+
+/** 流式还原时跨分片保留的未完成标记。 */
+interface PendingText {
+  text: string
+  kind: 'text' | 'reasoning'
+  index: number
+}
+
+interface PendingToolCall {
+  text: string
+  kind: 'tool'
+  index: number
+  chunk: StreamChunk
+}
+
+type PendingEntry = PendingText | PendingToolCall
+
 /** 从 harness 主目录或用户主目录解析默认数据目录。 */
-export function defaultDataDir(env = process.env) {
+export function defaultDataDir(env: NodeJS.ProcessEnv = process.env): string {
   const home = typeof env.DSH_HOME === 'string' ? env.DSH_HOME.trim() : ''
   return path.join(home.length > 0 ? home : path.join(os.homedir(), '.dsh'), 'desensitize')
 }
 
 /** 解析两个默认文件路径；用作 schema 默认值和兜底值。 */
-export function defaultFilePaths(env = process.env) {
+export function defaultFilePaths(env: NodeJS.ProcessEnv = process.env): {
+  sensitiveListPath: string
+  mappingPath: string
+} {
   const dir = defaultDataDir(env)
   return {
     sensitiveListPath: path.join(dir, 'sensitive.txt'),
@@ -98,12 +239,12 @@ export function defaultFilePaths(env = process.env) {
 }
 
 /** 解析默认日志文件路径。 */
-export function defaultLogPath(env = process.env) {
+export function defaultLogPath(env: NodeJS.ProcessEnv = process.env): string {
   return path.join(defaultDataDir(env), 'desensitize.log')
 }
 
 /** 展开开头的 `~`，并把配置路径解析为绝对路径。 */
-export function resolveConfiguredPath(value, baseDir) {
+export function resolveConfiguredPath(value: unknown, baseDir: string): string {
   const raw = typeof value === 'string' ? value.trim() : ''
   if (raw.length === 0) return ''
   const expanded =
@@ -112,33 +253,36 @@ export function resolveConfiguredPath(value, baseDir) {
 }
 
 /** 把 Loader 的实时配置引用替换为当前普通值。 */
-export function plainConfig(raw) {
-  const source = raw === undefined || raw === null ? {} : raw
-  const plain = {}
-  for (const [key, value] of Object.entries(source)) {
-    plain[key] = value !== null && typeof value === 'object' && typeof value.get === 'function' ? value.get() : value
+export function plainConfig(raw: unknown): Record<string, unknown> {
+  const source: unknown = raw === undefined || raw === null ? {} : raw
+  const plain: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(source as object)) {
+    plain[key] =
+      value !== null && typeof value === 'object' && typeof (value as { get?: unknown }).get === 'function'
+        ? (value as { get: () => unknown }).get()
+        : value
   }
   return plain
 }
 
-function readString(value, field, fallback) {
+function readString(value: unknown, field: string, fallback: string): string {
   if (value === undefined || value === null) return fallback
   if (typeof value !== 'string') throw new Error(`desensitize: config "${field}" must be a string`)
   return value
 }
 
-function readBoolean(value, field, fallback) {
+function readBoolean(value: unknown, field: string, fallback: boolean): boolean {
   if (value === undefined || value === null) return fallback
   if (typeof value !== 'boolean') throw new Error(`desensitize: config "${field}" must be a boolean`)
   return value
 }
 
-function readPositiveInteger(value, field, fallback, max) {
+function readPositiveInteger(value: unknown, field: string, fallback: number, max: number): number {
   if (value === undefined || value === null) return fallback
-  if (!Number.isSafeInteger(value) || value < 1 || value > max) {
+  if (!Number.isSafeInteger(value) || (value as number) < 1 || (value as number) > max) {
     throw new Error(`desensitize: config "${field}" must be an integer between 1 and ${max}`)
   }
-  return value
+  return value as number
 }
 
 /**
@@ -147,11 +291,8 @@ function readPositiveInteger(value, field, fallback, max) {
  * @param raw - Loader 行的 `config` 对象。
  * @returns 规范化后的设置。
  */
-export function normalizeSettings(raw) {
+export function normalizeSettings(raw: unknown): Settings {
   const source = plainConfig(raw)
-  if (typeof source !== 'object' || Array.isArray(source)) {
-    throw new Error('desensitize: config must be an object')
-  }
   const unknown = Object.keys(source).filter((key) => !CONFIG_KEYS.has(key))
   if (unknown.length > 0) {
     throw new Error(
@@ -208,7 +349,7 @@ export function normalizeSettings(raw) {
  * @param defaultType - 配置中的兜底类型。
  * @returns 简短的中文类型标签。
  */
-export function classifyType(value, defaultType = DEFAULTS.defaultType) {
+export function classifyType(value: string, defaultType: string = DEFAULTS.defaultType): string {
   for (const [pattern, type] of TYPE_PATTERNS) if (pattern.test(value)) return type
   if (value.length >= 8 && /[A-Za-z]/.test(value) && /[\d\W_]/.test(value)) return '密码'
   return defaultType
@@ -220,10 +361,13 @@ export function classifyType(value, defaultType = DEFAULTS.defaultType) {
  * @param defaultType - 未指定类型时的兜底类型。
  * @returns 按首次出现顺序去重后的条目，以及告警信息。
  */
-export function parseSensitiveList(text, defaultType = DEFAULTS.defaultType) {
-  const entries = []
-  const warnings = []
-  const seen = new Set()
+export function parseSensitiveList(
+  text: string,
+  defaultType: string = DEFAULTS.defaultType,
+): { entries: SensitiveEntry[]; warnings: string[] } {
+  const entries: SensitiveEntry[] = []
+  const warnings: string[] = []
+  const seen = new Set<string>()
   for (const [index, line] of String(text).split(/\r?\n/).entries()) {
     const trimmed = line.trim()
     if (trimmed.length === 0 || trimmed.startsWith('#')) continue
@@ -242,7 +386,7 @@ export function parseSensitiveList(text, defaultType = DEFAULTS.defaultType) {
 }
 
 /** 递归脱敏已解析 JSON 值中的每个字符串。 */
-function maskJsonValue(value, maskText, state) {
+function maskJsonValue(value: unknown, maskText: (text: string) => string, state: { changed: boolean }): unknown {
   if (typeof value === 'string') {
     const masked = maskText(value)
     if (masked !== value) state.changed = true
@@ -250,7 +394,7 @@ function maskJsonValue(value, maskText, state) {
   }
   if (Array.isArray(value)) {
     let changed = false
-    const next = value.map((item) => {
+    const next = value.map((item: unknown) => {
       const masked = maskJsonValue(item, maskText, state)
       if (masked !== item) changed = true
       return masked
@@ -258,11 +402,11 @@ function maskJsonValue(value, maskText, state) {
     return changed ? next : value
   }
   if (value !== null && typeof value === 'object') {
-    let next = value
+    let next = value as Record<string, unknown>
     for (const [key, item] of Object.entries(value)) {
       const masked = maskJsonValue(item, maskText, state)
       if (masked !== item) {
-        if (next === value) next = { ...value }
+        if (next === value) next = { ...(value as Record<string, unknown>) }
         next[key] = masked
       }
     }
@@ -272,7 +416,7 @@ function maskJsonValue(value, maskText, state) {
 }
 
 /** 确保日志文件存在并收紧为仅本人可读写。 */
-function ensureLogFile(file) {
+function ensureLogFile(file: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
   if (!fs.existsSync(file)) {
     fs.writeFileSync(file, '', { encoding: 'utf8', mode: 0o600 })
@@ -281,22 +425,30 @@ function ensureLogFile(file) {
 }
 
 /** 截断超长文本，保持日志行仍是合法 JSON。 */
-function capText(value, max) {
+function capText(value: string, max: number): string
+function capText(value: unknown, max: number): unknown
+function capText(value: unknown, max: number): unknown {
   if (typeof value !== 'string' || value.length <= max) return value
   return `${value.slice(0, max)}\n…[截断 ${value.length - max} 字符]`
 }
 
 /** 截断消息中的长文本字段，保留其余结构。 */
-function capMessages(messages, max) {
+function capMessages(messages: unknown, max: number): unknown {
   if (!Array.isArray(messages)) return messages
-  return messages.map((message) => {
-    if (message === null || typeof message !== 'object' || !Array.isArray(message.content)) return message
+  return messages.map((message: unknown) => {
+    if (message === null || typeof message !== 'object') return message
+    const record = message as LlmMessage
+    if (!Array.isArray(record.content)) return message
     return {
-      ...message,
-      content: message.content.map((block) => {
+      ...record,
+      content: record.content.map((block: ContentBlock) => {
         if (block === null || typeof block !== 'object') return block
-        if (block.type === 'text' || block.type === 'reasoning') return { ...block, text: capText(block.text, max) }
-        if (block.type === 'tool-call') return { ...block, arguments: capText(block.arguments, max) }
+        if (block.type === 'text' || block.type === 'reasoning') {
+          return typeof block.text === 'string' ? { ...block, text: capText(block.text, max) } : block
+        }
+        if (block.type === 'tool-call') {
+          return typeof block.arguments === 'string' ? { ...block, arguments: capText(block.arguments, max) } : block
+        }
         return block
       }),
     }
@@ -304,7 +456,11 @@ function capMessages(messages, max) {
 }
 
 /** 把一次响应的可读输出整理成日志字段。 */
-function responseOutput(snapshot, max) {
+function responseOutput(snapshot: StreamSnapshot | undefined, max: number): {
+  text: string
+  reasoning: string
+  toolCalls: Array<ToolCallSnapshot & { arguments: string }>
+} {
   return {
     text: capText(snapshot?.text ?? '', max),
     reasoning: capText(snapshot?.reasoning ?? '', max),
@@ -319,37 +475,53 @@ function responseOutput(snapshot, max) {
  * 从模型分片累计可读输出，供请求/响应日志使用。
  * @returns 一个收集器：`push(chunk)` 送入分片，`snapshot()` 取当前累计值。
  */
-export function createStreamCollector() {
-  const textBlocks = new Map()
-  const reasoningBlocks = new Map()
-  const calls = new Map()
-  let finish
-  let usage
+export function createStreamCollector(): StreamCollector {
+  const textBlocks = new Map<number, string>()
+  const reasoningBlocks = new Map<number, string>()
+  const calls = new Map<number, ToolCallSnapshot>()
+  let finish: unknown
+  let usage: unknown
   return {
-    push(chunk) {
+    push(chunk: StreamChunk): void {
       if (chunk === null || typeof chunk !== 'object') return
       switch (chunk.type) {
-        case 'text-delta':
+        case 'text-delta': {
+          if (typeof chunk.index !== 'number' || typeof chunk.text !== 'string') break
           textBlocks.set(chunk.index, (textBlocks.get(chunk.index) ?? '') + chunk.text)
           break
-        case 'reasoning-delta':
+        }
+        case 'reasoning-delta': {
+          if (typeof chunk.index !== 'number' || typeof chunk.text !== 'string') break
           reasoningBlocks.set(chunk.index, (reasoningBlocks.get(chunk.index) ?? '') + chunk.text)
           break
+        }
         case 'tool-call-delta': {
-          const call = calls.get(chunk.index) ?? { id: chunk.id, name: '', arguments: '' }
-          call.id = chunk.id
-          if (chunk.name) call.name = chunk.name
+          if (typeof chunk.index !== 'number' || typeof chunk.argumentsDelta !== 'string') break
+          const call = calls.get(chunk.index) ?? {
+            id: typeof chunk.id === 'string' ? chunk.id : '',
+            name: '',
+            arguments: '',
+          }
+          if (typeof chunk.id === 'string') call.id = chunk.id
+          if (typeof chunk.name === 'string' && chunk.name.length > 0) call.name = chunk.name
           call.arguments += chunk.argumentsDelta
           calls.set(chunk.index, call)
           break
         }
         case 'block-end': {
+          if (typeof chunk.index !== 'number') break
           const block = chunk.block
-          if (block !== null && typeof block === 'object' && block.type === 'text') {
+          if (block === null || typeof block !== 'object') break
+          if (block.type === 'text' && typeof block.text === 'string') {
             textBlocks.set(chunk.index, block.text)
-          } else if (block !== null && typeof block === 'object' && block.type === 'reasoning') {
+          } else if (block.type === 'reasoning' && typeof block.text === 'string') {
             reasoningBlocks.set(chunk.index, block.text)
-          } else if (block !== null && typeof block === 'object' && block.type === 'tool-call') {
+          } else if (
+            block.type === 'tool-call' &&
+            typeof block.id === 'string' &&
+            typeof block.name === 'string' &&
+            typeof block.arguments === 'string'
+          ) {
             calls.set(chunk.index, { id: block.id, name: block.name, arguments: block.arguments })
           }
           break
@@ -364,7 +536,7 @@ export function createStreamCollector() {
           break
       }
     },
-    snapshot() {
+    snapshot(): StreamSnapshot {
       return {
         text: [...textBlocks.values()].join(''),
         reasoning: [...reasoningBlocks.values()].join(''),
@@ -382,7 +554,11 @@ export function createStreamCollector() {
  * @param onChunk - 每个分片的观察回调。
  * @param onDone - 流结束（含提前取消）时的回调。
  */
-export async function* createTeeStream(source, onChunk, onDone) {
+export async function* createTeeStream<T>(
+  source: AsyncIterable<T>,
+  onChunk?: (chunk: T) => void,
+  onDone?: () => void,
+): AsyncGenerator<T> {
   try {
     for await (const chunk of source) {
       try {
@@ -405,41 +581,44 @@ export async function* createTeeStream(source, onChunk, onDone) {
  * 脱敏引擎：持有映射、脱敏正则，以及必须跨分片保留的还原状态。
  */
 export class Desensitizer {
+  settings: Settings
+  logger: Logger | undefined
+  enabled = false
+  /** 标记条目（当前与历史），按文件顺序排列。 */
+  mappingEntries: MappingEntry[] = []
+  /** `真实内容 -> 映射条目`，用于脱敏。 */
+  byValue = new Map<string, MappingEntry>()
+  /** `小写 token -> 映射条目`，用于还原。 */
+  byToken = new Map<string, MappingEntry>()
+  regex: RegExp | null = null
+  /** 弱引用缓存：同一份历史在每个映射版本下只计算一次。 */
+  private messageCache = new WeakMap<LlmMessage, LlmMessage>()
+  private reloadTimer: ReturnType<typeof setTimeout> | null = null
+  private watching = false
+  /** 当前清单中的敏感字符串数量。 */
+  entryCount = -1
+  /** 上次日志写入失败的文本，用于避免重复刷屏。 */
+  private logFailure = ''
+  private maskMatch = (match: string): string => this.byValue.get(match)?.marker ?? match
+
   /**
    * @param settings - 由 {@link normalizeSettings} 规范化后的设置。
    * @param logger - 可选日志器，提供 `info`、`warn`、`error`。
    */
-  constructor(settings, logger) {
+  constructor(settings: Settings, logger?: Logger) {
     this.settings = settings
     this.logger = logger
-    this.enabled = false
-    /** 标记条目（当前与历史），按文件顺序排列。 */
-    this.mappingEntries = []
-    /** `真实内容 -> 映射条目`，用于脱敏。 */
-    this.byValue = new Map()
-    /** `小写 token -> 映射条目`，用于还原。 */
-    this.byToken = new Map()
-    this.regex = null
-    /** 弱引用缓存：同一份历史在每个映射版本下只计算一次。 */
-    this.messageCache = new WeakMap()
-    this.reloadTimer = null
-    this.watching = false
-    /** 当前清单中的敏感字符串数量。 */
-    this.entryCount = -1
-    /** 上次日志写入失败的文本，用于避免重复刷屏。 */
-    this.logFailure = ''
-    this.maskMatch = (match) => this.byValue.get(match)?.marker ?? match
   }
 
   /** 加载两个文件、分配 token，并开始监听修改。 */
-  start() {
+  start(): void {
     this.ensureSensitiveFile()
     this.reload()
     this.watch()
   }
 
   /** 停止监听文件并取消待执行的重载。 */
-  stop() {
+  stop(): void {
     if (this.reloadTimer !== null) {
       clearTimeout(this.reloadTimer)
       this.reloadTimer = null
@@ -455,7 +634,7 @@ export class Desensitizer {
    * 走到这里，不需要重启插件。
    * @param next - 新规范化的设置。
    */
-  rebind(next) {
+  rebind(next: Settings): void {
     if (
       next.sensitiveListPath === this.settings.sensitiveListPath &&
       next.mappingPath === this.settings.mappingPath
@@ -481,7 +660,7 @@ export class Desensitizer {
   }
 
   /** 文件不存在时创建敏感清单，并记录其路径。 */
-  ensureSensitiveFile() {
+  private ensureSensitiveFile(): void {
     const file = this.settings.sensitiveListPath
     if (fs.existsSync(file)) return
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
@@ -491,17 +670,17 @@ export class Desensitizer {
   }
 
   /** 轮询监听两个配置文件；修改后无需重启即可重载。 */
-  watch() {
+  private watch(): void {
     if (this.watching) return
     this.watching = true
     const interval = Math.max(200, this.settings.reloadIntervalMs)
-    const onChange = () => this.scheduleReload()
+    const onChange = (): void => this.scheduleReload()
     fs.watchFile(this.settings.sensitiveListPath, { interval, persistent: false }, onChange)
     fs.watchFile(this.settings.mappingPath, { interval, persistent: false }, onChange)
   }
 
   /** 对重载去抖，避免一次保存触发多次读取。 */
-  scheduleReload() {
+  private scheduleReload(): void {
     if (this.reloadTimer !== null) return
     this.reloadTimer = setTimeout(() => {
       this.reloadTimer = null
@@ -515,13 +694,13 @@ export class Desensitizer {
   }
 
   /** 重新读取两个文件并重建全部派生索引。 */
-  reload() {
+  private reload(): void {
     const sensitiveText = fs.readFileSync(this.settings.sensitiveListPath, 'utf8')
     const { entries, warnings } = parseSensitiveList(sensitiveText, this.settings.defaultType)
     for (const warning of warnings) this.report('warn', warning)
     const mapping = this.readMapping()
-    const byValue = new Map()
-    const byToken = new Map()
+    const byValue = new Map<string, MappingEntry>()
+    const byToken = new Map<string, MappingEntry>()
     for (const entry of mapping.entries) {
       if (byValue.has(entry.value)) {
         this.report('warn', `mapping: duplicate value ignored for token ${entry.token}`)
@@ -555,56 +734,59 @@ export class Desensitizer {
   }
 
   /** 读取映射文件；已有文件无法读取时直接报错。 */
-  readMapping() {
+  private readMapping(): MappingFile {
     const file = this.settings.mappingPath
     if (!fs.existsSync(file)) return { version: MAPPING_VERSION, entries: [] }
-    let parsed
+    let parsed: unknown
     try {
-      parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+      parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown
     } catch (error) {
       throw new Error(
         `cannot parse mapping file ${file} (${String(error)}); fix or remove it, then reload the plugin`,
       )
     }
-    if (parsed === null || typeof parsed !== 'object' || !Array.isArray(parsed.entries)) {
+    if (parsed === null || typeof parsed !== 'object' || !Array.isArray((parsed as { entries?: unknown }).entries)) {
       throw new Error(`mapping file ${file} must be an object with an "entries" array`)
     }
-    if (parsed.version !== undefined && parsed.version !== MAPPING_VERSION) {
-      this.report('warn', `mapping file version ${String(parsed.version)} is not ${MAPPING_VERSION}; reading it anyway`)
+    const document = parsed as { version?: unknown; entries: unknown[] }
+    if (document.version !== undefined && document.version !== MAPPING_VERSION) {
+      this.report('warn', `mapping file version ${String(document.version)} is not ${MAPPING_VERSION}; reading it anyway`)
     }
-    const entries = []
-    const tokens = new Set()
-    for (const [index, raw] of parsed.entries.entries()) {
+    const entries: MappingEntry[] = []
+    const tokens = new Set<string>()
+    for (const [index, raw] of document.entries.entries()) {
       if (raw === null || typeof raw !== 'object') {
         this.report('warn', `mapping entry ${index + 1} ignored: not an object`)
         continue
       }
-      if (typeof raw.token !== 'string' || raw.token.length === 0) {
+      const record = raw as { token?: unknown; value?: unknown; type?: unknown }
+      if (typeof record.token !== 'string' || record.token.length === 0) {
         this.report('warn', `mapping entry ${index + 1} ignored: missing "token"`)
         continue
       }
-      if (typeof raw.value !== 'string' || raw.value.length === 0) {
+      if (typeof record.value !== 'string' || record.value.length === 0) {
         this.report('warn', `mapping entry ${index + 1} ignored: missing "value"`)
         continue
       }
-      const token = raw.token
+      const token = record.token
       if (tokens.has(token.toLowerCase())) {
         this.report('warn', `mapping entry ${index + 1} ignored: duplicate token ${token}`)
         continue
       }
       tokens.add(token.toLowerCase())
-      const type = typeof raw.type === 'string' && raw.type.length > 0 ? raw.type : this.settings.defaultType
-      entries.push({ type, token, value: raw.value, marker: this.renderMarker(type, token) })
+      const type =
+        typeof record.type === 'string' && record.type.length > 0 ? record.type : this.settings.defaultType
+      entries.push({ type, token, value: record.value, marker: this.renderMarker(type, token) })
     }
     return { version: MAPPING_VERSION, entries }
   }
 
   /** 原子写入映射文件，避免崩溃时留下半截文件。 */
-  writeMapping(mapping) {
+  private writeMapping(mapping: MappingFile): void {
     const file = this.settings.mappingPath
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
     const entries = mapping.entries.map(({ type, token, value }) => ({ type, token, value }))
-    const body = JSON.stringify({ version: MAPPING_VERSION, entries }, null, 2) + '\n'
+    const body = `${JSON.stringify({ version: MAPPING_VERSION, entries }, null, 2) ?? ''}\n`
     const temporary = `${file}.${process.pid}.tmp`
     fs.writeFileSync(temporary, body, { encoding: 'utf8', mode: 0o600 })
     fs.renameSync(temporary, file)
@@ -612,23 +794,23 @@ export class Desensitizer {
   }
 
   /** 生成一个未被现有标记使用的 token。 */
-  createEntry(type, value, byToken) {
+  private createEntry(type: string, value: string, byToken: Map<string, MappingEntry>): MappingEntry {
     const { tokenAlphabet, tokenLength } = this.settings
-    let token
+    let token: string
     do {
       token = ''
-      for (let i = 0; i < tokenLength; i += 1) token += tokenAlphabet[randomInt(tokenAlphabet.length)]
+      for (let i = 0; i < tokenLength; i += 1) token += tokenAlphabet.charAt(randomInt(tokenAlphabet.length))
     } while (byToken.has(token.toLowerCase()))
     return { type, token, value, marker: this.renderMarker(type, token) }
   }
 
   /** 按类型与 token 渲染精确的标记文本。 */
-  renderMarker(type, token) {
+  private renderMarker(type: string, token: string): string {
     return `${this.settings.prefix}${type}-${token}${this.settings.suffix}`
   }
 
   /** 用当前敏感清单构建“最长优先”的字面量正则。 */
-  buildRegex(entries) {
+  private buildRegex(entries: readonly SensitiveEntry[]): RegExp | null {
     if (entries.length === 0) return null
     const values = [...entries]
       .map((entry) => entry.value)
@@ -641,7 +823,7 @@ export class Desensitizer {
    * 记录一次发往模型的请求：先写“过滤前”（原文），再写“过滤后”（标记）。
    * 两条日志共用同一个 `id`，用 `phase` / `tag` / `label` 区分。
    */
-  logRequest(options, masked, id) {
+  logRequest(options: LlmRequest | undefined, masked: LlmRequest | undefined, id: number): void {
     if (!this.settings.logging) return
     const max = this.settings.logMaxChars
     const time = new Date().toISOString()
@@ -680,7 +862,7 @@ export class Desensitizer {
    * 记录一次模型响应：先写“过滤前”（模型原始输出，含标记），
    * 再写“过滤后”（还原后的输出）。
    */
-  logResponse(meta, raw, restored) {
+  logResponse(meta: ResponseMeta, raw: StreamSnapshot | undefined, restored: StreamSnapshot | undefined): void {
     if (!this.settings.logging) return
     const max = this.settings.logMaxChars
     const shared = {
@@ -706,21 +888,21 @@ export class Desensitizer {
     })
     this.report(
       'info',
-      `response #${meta?.id ?? '?'} BEFORE_RESPONSE chars=${(raw?.text ?? '').length} toolCalls=${(raw?.toolCalls ?? []).length}`,
+      `response #${meta.id ?? '?'} BEFORE_RESPONSE chars=${(raw?.text ?? '').length} toolCalls=${(raw?.toolCalls ?? []).length}`,
     )
     this.report(
       'info',
-      `response #${meta?.id ?? '?'} AFTER_RESPONSE chars=${(restored?.text ?? '').length} toolCalls=${(restored?.toolCalls ?? []).length}`,
+      `response #${meta.id ?? '?'} AFTER_RESPONSE chars=${(restored?.text ?? '').length} toolCalls=${(restored?.toolCalls ?? []).length}`,
     )
   }
 
   /** 追加一行 JSON 日志；失败只告警，不影响脱敏。 */
-  writeLog(entry) {
+  private writeLog(entry: Record<string, unknown>): void {
     if (!this.settings.logging) return
     const file = this.settings.logPath
     try {
       ensureLogFile(file)
-      let line = JSON.stringify(entry)
+      let line = JSON.stringify(entry) ?? '{}'
       const maxBytes = Math.max(1024, this.settings.logMaxBytes)
       if (line.length > maxBytes) {
         // 单行超限时保留过滤前后标志与一段原文预览，避免一次调用写满磁盘。
@@ -739,7 +921,7 @@ export class Desensitizer {
         }
         let previewLength = Math.max(0, maxBytes - 4096)
         for (let attempt = 0; attempt < 24; attempt += 1) {
-          const candidate = JSON.stringify({ ...envelope, preview: line.slice(0, previewLength) })
+          const candidate = JSON.stringify({ ...envelope, preview: line.slice(0, previewLength) }) ?? '{}'
           if (candidate.length <= maxBytes || previewLength === 0) {
             line = candidate
             break
@@ -757,11 +939,12 @@ export class Desensitizer {
   }
 
   /** 有日志器时通过 harness 日志器输出。 */
-  report(level, message) {
+  private report(level: 'info' | 'warn' | 'error', message: string): void {
     const line = `desensitize: ${message}`
     const logger = this.logger
-    if (logger !== undefined && logger !== null && typeof logger[level] === 'function') {
-      logger[level](line)
+    const write = logger?.[level]
+    if (typeof write === 'function') {
+      write.call(logger, line)
       return
     }
     if (level === 'error') console.error(line)
@@ -770,7 +953,7 @@ export class Desensitizer {
   }
 
   /** 对一个字符串脱敏；已处于标记内部的文本会跳过。 */
-  maskText(text) {
+  maskText(text: string): string {
     if (this.regex === null || typeof text !== 'string' || text.length === 0) return text
     const { prefix, suffix } = this.settings
     if (!text.includes(prefix)) return text.replace(this.regex, this.maskMatch)
@@ -788,32 +971,35 @@ export class Desensitizer {
   }
 
   /** 脱敏工具调用参数 JSON，不改变其结构。 */
-  maskToolArguments(raw) {
+  maskToolArguments(raw: string): string {
     if (this.regex === null || typeof raw !== 'string' || (!raw.includes('{') && !raw.includes('['))) {
       return this.maskText(raw)
     }
-    let parsed
+    let parsed: unknown
     try {
-      parsed = JSON.parse(raw)
+      parsed = JSON.parse(raw) as unknown
     } catch {
       return this.maskText(raw)
     }
     const masked = maskJsonValue(parsed, (value) => this.maskText(value), { changed: false })
-    return masked === parsed ? raw : JSON.stringify(masked)
+    return masked === parsed ? raw : (JSON.stringify(masked) ?? raw)
   }
 
   /** 脱敏一个内容块；没有变化时返回同一引用。 */
-  maskBlock(block) {
+  maskBlock(block: ContentBlock): ContentBlock {
     if (block === null || typeof block !== 'object') return block
     if (block.type === 'text') {
+      if (typeof block.text !== 'string') return block
       const text = this.maskText(block.text)
       return text === block.text ? block : { ...block, text }
     }
     if (block.type === 'reasoning' && this.settings.maskReasoningText) {
+      if (typeof block.text !== 'string') return block
       const text = this.maskText(block.text)
       return text === block.text ? block : { ...block, text }
     }
     if (block.type === 'tool-call' && this.settings.maskToolArguments) {
+      if (typeof block.arguments !== 'string') return block
       const args = this.maskToolArguments(block.arguments)
       return args === block.arguments ? block : { ...block, arguments: args }
     }
@@ -821,7 +1007,7 @@ export class Desensitizer {
   }
 
   /** 脱敏一条消息；对未变化的冻结消息复用缓存。 */
-  maskMessage(message) {
+  maskMessage(message: LlmMessage): LlmMessage {
     if (message === null || typeof message !== 'object' || !Array.isArray(message.content)) return message
     const cached = this.messageCache.get(message)
     if (cached !== undefined) return cached
@@ -837,10 +1023,11 @@ export class Desensitizer {
   }
 
   /** 脱敏请求中的消息与一次性 system 提示词，保留其他字段。 */
-  maskRequest(options) {
+  maskRequest<T extends object>(options: T): T {
     if (!this.enabled || this.regex === null) return options
     if (options === null || typeof options !== 'object') return options
-    let messages = options.messages
+    const request = options as LlmRequest
+    let messages = request.messages
     if (Array.isArray(messages)) {
       let changed = false
       const masked = messages.map((message) => {
@@ -850,14 +1037,14 @@ export class Desensitizer {
       })
       if (changed) messages = masked
     }
-    let system = options.system
+    let system = request.system
     if (typeof system === 'string') system = this.maskText(system)
-    if (messages === options.messages && system === options.system) return options
-    return { ...options, messages, ...(system === options.system ? {} : { system }) }
+    if (messages === request.messages && system === request.system) return options
+    return { ...options, messages, ...(system === request.system ? {} : { system }) } as T
   }
 
   /** 把标记主体（`类型-token`）解析为真实内容。 */
-  lookupToken(body) {
+  lookupToken(body: string): string | undefined {
     const separator = body.lastIndexOf('-')
     if (separator < 0) return undefined
     const token = body.slice(separator + 1).trim().toLowerCase()
@@ -868,7 +1055,7 @@ export class Desensitizer {
    * 还原一个完整字符串；未闭合或未知的标记保持原样。
    * @param text - 一整段消息文本。
    */
-  restoreText(text) {
+  restoreText(text: string): string {
     if (typeof text !== 'string' || text.length === 0 || this.byToken.size === 0) return text
     if (!text.includes(this.settings.prefix)) return text
     return this.restorePart('', text, true).text
@@ -881,7 +1068,7 @@ export class Desensitizer {
    * @param delta - 新到的文本。
    * @param final - 该块之后是否不会再有任何文本。
    */
-  restorePart(pending, delta, final) {
+  restorePart(pending: string, delta: string, final: boolean): { text: string; pending: string } {
     const { prefix, suffix } = this.settings
     const text = pending + delta
     let out = ''
@@ -890,7 +1077,10 @@ export class Desensitizer {
       const start = text.indexOf(prefix, index)
       if (start < 0) {
         const keep = final ? 0 : this.partialPrefixLength(text, index)
-        return { text: out + text.slice(index, text.length - keep), pending: keep === 0 ? '' : text.slice(text.length - keep) }
+        return {
+          text: out + text.slice(index, text.length - keep),
+          pending: keep === 0 ? '' : text.slice(text.length - keep),
+        }
       }
       const end = text.indexOf(suffix, start + prefix.length)
       if (end < 0) {
@@ -905,7 +1095,7 @@ export class Desensitizer {
   }
 
   /** 末尾可能仍在增长为配置前缀的字符长度。 */
-  partialPrefixLength(text, from) {
+  private partialPrefixLength(text: string, from: number): number {
     const { prefix } = this.settings
     const limit = Math.min(prefix.length - 1, text.length - from)
     for (let length = limit; length > 0; length -= 1) {
@@ -921,26 +1111,36 @@ export class Desensitizer {
  * @param desensitizer - 持有映射的引擎。
  * @param settings - 规范化设置；决定还原哪些字段。
  */
-export async function* createRestoreStream(source, desensitizer, settings) {
-  /** `索引 -> { text, kind, chunk }`，用于可能被分片截断的标记。 */
-  const pending = new Map()
-  const flush = (key) => {
+export async function* createRestoreStream(
+  source: AsyncIterable<StreamChunk>,
+  desensitizer: Desensitizer,
+  settings: Settings,
+): AsyncGenerator<StreamChunk> {
+  /** `索引 -> 未完成标记`，用于可能被分片截断的文本。 */
+  const pending = new Map<number | string, PendingEntry>()
+  const flush = (key: number | string): PendingEntry | undefined => {
     const entry = pending.get(key)
     if (entry === undefined) return undefined
     pending.delete(key)
     const text = desensitizer.restorePart(entry.text, '', true).text
     return text.length === 0 ? undefined : { ...entry, text }
   }
-  const flushAsChunk = (entry) => {
+  const flushAsChunk = (entry: PendingEntry): StreamChunk => {
     if (entry.kind === 'tool') {
       return { ...entry.chunk, argumentsDelta: entry.text }
     }
-    return { type: entry.kind === 'reasoning' ? 'reasoning-delta' : 'text-delta', index: entry.index, text: entry.text }
+    return entry.kind === 'reasoning'
+      ? { type: 'reasoning-delta', index: entry.index, text: entry.text }
+      : { type: 'text-delta', index: entry.index, text: entry.text }
   }
   for await (const chunk of source) {
     switch (chunk.type) {
       case 'text-delta':
       case 'reasoning-delta': {
+        if (typeof chunk.index !== 'number' || typeof chunk.text !== 'string') {
+          yield chunk
+          break
+        }
         const kind = chunk.type === 'text-delta' ? 'text' : 'reasoning'
         const enabled = kind === 'text' ? settings.restoreAssistantText : settings.restoreReasoningText
         if (!enabled) {
@@ -966,6 +1166,10 @@ export async function* createRestoreStream(source, desensitizer, settings) {
           yield chunk
           break
         }
+        if (typeof chunk.index !== 'number' || typeof chunk.argumentsDelta !== 'string') {
+          yield chunk
+          break
+        }
         const key = `tool:${chunk.index}`
         const previous = pending.get(key)?.text ?? ''
         const restored = desensitizer.restorePart(previous, chunk.argumentsDelta, false)
@@ -982,17 +1186,25 @@ export async function* createRestoreStream(source, desensitizer, settings) {
         break
       }
       case 'block-end': {
+        if (typeof chunk.index !== 'number') {
+          yield chunk
+          break
+        }
         const flushed = flush(chunk.index) ?? flush(`tool:${chunk.index}`)
         if (flushed !== undefined) yield flushAsChunk(flushed)
         let block = chunk.block
         if (block !== null && typeof block === 'object') {
-          if (block.type === 'text' && settings.restoreAssistantText) {
+          if (block.type === 'text' && settings.restoreAssistantText && typeof block.text === 'string') {
             const text = desensitizer.restoreText(block.text)
             if (text !== block.text) block = { ...block, text }
-          } else if (block.type === 'reasoning' && settings.restoreReasoningText) {
+          } else if (block.type === 'reasoning' && settings.restoreReasoningText && typeof block.text === 'string') {
             const text = desensitizer.restoreText(block.text)
             if (text !== block.text) block = { ...block, text }
-          } else if (block.type === 'tool-call' && settings.restoreToolArguments) {
+          } else if (
+            block.type === 'tool-call' &&
+            settings.restoreToolArguments &&
+            typeof block.arguments === 'string'
+          ) {
             const argumentsText = desensitizer.restoreText(block.arguments)
             if (argumentsText !== block.arguments) block = { ...block, arguments: argumentsText }
           }
@@ -1001,7 +1213,7 @@ export async function* createRestoreStream(source, desensitizer, settings) {
         break
       }
       case 'finish': {
-        for (const [key, entry] of [...pending.entries()]) {
+        for (const [key] of [...pending.entries()]) {
           const flushed = flush(key)
           if (flushed !== undefined) yield flushAsChunk(flushed)
         }
@@ -1014,8 +1226,22 @@ export async function* createRestoreStream(source, desensitizer, settings) {
   }
 }
 
+/** `llm` 服务上本插件会改写的两个适配器方法。 */
+type DispatchFunction = (this: unknown, options: unknown, prepared?: unknown) => unknown
+
+interface PatchedDispatch extends DispatchFunction {
+  __desensitizeOriginal?: DispatchFunction
+}
+
+/** 已挂载的 `LlmRuntime` 服务（只描述本插件用到的部分）。 */
+export interface LlmService {
+  adapterStream?: unknown
+  streamWithRegistration?: unknown
+  [key: string]: unknown
+}
+
 /** 每个 llm 实例当前安装的补丁，保证热重载不会叠加多层。 */
-const dispatchPatches = new WeakMap()
+const dispatchPatches = new WeakMap<LlmService, { dispose(): void }>()
 
 /**
  * 在适配器边界脱敏每个请求。`adapterStream` 在 `llm/stream` waterfall
@@ -1025,35 +1251,39 @@ const dispatchPatches = new WeakMap()
  * @param mask - 同步请求变换函数。
  * @returns 恢复原方法的清理函数。
  */
-export function patchDispatch(llm, mask) {
+export function patchDispatch(llm: LlmService, mask: (options: unknown) => unknown): () => void {
   if (llm === null || typeof llm !== 'object') throw new Error('desensitize: the llm service is unavailable')
   // 热重载时可能残留旧版本的补丁（甚至没有标记属性的旧闭包）。
   // 这些补丁都是实例自有属性；先删掉它们，露出原型上的真实方法。
   const previous = dispatchPatches.get(llm)
   if (previous !== undefined) previous.dispose()
-  const prototype = Object.getPrototypeOf(llm)
-  for (const key of ['adapterStream', 'streamWithRegistration']) {
+  const prototype = Object.getPrototypeOf(llm) as Record<string, unknown> | null
+  for (const key of ['adapterStream', 'streamWithRegistration'] as const) {
     if (typeof prototype?.[key] === 'function' && Object.prototype.hasOwnProperty.call(llm, key)) {
       delete llm[key]
     }
   }
-  for (const key of ['adapterStream', 'streamWithRegistration']) {
-    let base = typeof prototype?.[key] === 'function' ? prototype[key] : llm[key]
+  for (const key of ['adapterStream', 'streamWithRegistration'] as const) {
+    const prototypeMethod = prototype?.[key]
+    const base: unknown = typeof prototypeMethod === 'function' ? prototypeMethod : llm[key]
     if (typeof base !== 'function') continue
+    let dispatch = base as PatchedDispatch
     // 实例自有的方法（测试替身等）继续沿标记链回溯，避免层层包裹。
-    while (typeof base === 'function' && base.__desensitizeOriginal !== undefined) {
-      base = base.__desensitizeOriginal
+    while (dispatch.__desensitizeOriginal !== undefined) dispatch = dispatch.__desensitizeOriginal
+    const own = typeof prototypeMethod !== 'function'
+    const patched: PatchedDispatch = function patchedDispatch(
+      this: unknown,
+      options: unknown,
+      prepared?: unknown,
+    ): unknown {
+      return dispatch.call(this, mask(options), prepared)
     }
-    const own = typeof prototype?.[key] !== 'function'
-    const patched = function patchedDispatch(options, prepared) {
-      return base.call(this, mask(options), prepared)
-    }
-    patched.__desensitizeOriginal = base
+    patched.__desensitizeOriginal = dispatch
     llm[key] = patched
     const entry = {
-      dispose() {
+      dispose(): void {
         if (llm[key] !== patched) return
-        if (own) llm[key] = base
+        if (own) llm[key] = dispatch
         else delete llm[key]
       },
     }
