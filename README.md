@@ -224,6 +224,17 @@ just run local-dsh-desensitize_tmp  # 自定义目录；不存在时自动创建
 
 目标目录相对仓库的父目录，也接受绝对路径；目录已存在时直接复用。命令会依次执行 `npm run build` 和 `npm pack --pack-destination <目录>`，产出 `local-dsh-desensitize-<version>.tgz`。
 
+构建完成后直接覆盖安装到 DSH profile（默认 `desktop`，安装前自动退出 Desktop，完成后自动重新打开）：
+
+```sh
+just upgrade                          # 构建、打包、安装并自动重启 Desktop
+just upgrade web                      # 指定 profile；非 desktop 不会自动重启 Desktop
+just upgrade desktop /tmp/dsh-pack    # 自定义打包目录
+just upgrade desktop local-dsh-desensitize false   # 只安装，不退出/重启
+```
+
+`upgrade` 先执行 `just run`，再调用 `dsh plugin --profile <profile> remove @local/dsh-desensitize` 与 `add <tarball>`，所以同版本内容变化也会重新安装。参数依次是 `profile`、`folder`、`restart`（默认 `desktop`、`local-dsh-desensitize`、`true`）。默认对 `desktop` 自动退出并重新打开 Desktop；在 DSH 自带的终端/会话里运行时会拒绝自动重启（否则会终止命令本身），请改用普通终端或把 `restart` 设为 `false`。`dsh` 不在 PATH 时，会回退到 Desktop 应用自带的 CLI；也可用 `DSH_CLI=/path/to/dsh`、`DSH_APP_PATH=/path/to/DeepSeek Harness.app` 指定。命令不会修改 `package.json` 的版本号；`just upgrade web` 等非 Desktop profile 需要手动重启对应的 `dsh web` 进程。
+
 等价的手动步骤：
 
 ```sh
