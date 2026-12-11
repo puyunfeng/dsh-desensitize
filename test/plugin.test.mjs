@@ -91,6 +91,9 @@ test('apply: 脱敏先于其他 llm/stream 监听器，还原在最外层', asyn
   assert.equal(sections[0].order, 550)
   assert.equal(sections[0].interpolate, false)
   assert.match(sections[0].text, /Do not guess, decode, reconstruct/)
+  assert.match(sections[0].text, /A marker may replace an entire file/)
+  assert.match(sections[0].text, /Do not use bash, cat, wc, od/)
+  assert.match(sections[0].text, /open the file locally/)
   assert.match(sections[0].text, /#脱敏#/)
 
   const source = Object.freeze(request('pw hunter2'))

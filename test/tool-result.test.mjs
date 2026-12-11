@@ -103,11 +103,66 @@ test('read 工具结果：符号链接按 realpath 匹配', (t) => {
   assert.equal(engine.restoreText(textOf(masked)), body)
 })
 
-test('read 工具结果：非文件信封/截断信封保持原样', (t) => {
+test('read 工具结果：截断信封只要仍带受保护路径也整体替换', (t) => {
   const body = 'alpha\nbeta'
   const fixture = makeFixture(t, { list: '@file:key.pem\n', files: { 'key.pem': body } })
   const engine = createEngine(fixture, t)
   const truncated = `<path>${fixture.path('key.pem')}</path>\n<type>file</type>\n<content>\n1: alpha\n2: beta\n\n(End of file)`
   const input = { ...request('x'), messages: [toolMessage(truncated)] }
+  const masked = engine.maskRequest(input)
+  assert.match(textOf(masked), MARKER)
+  assert.equal(engine.restoreText(textOf(masked)), body)
+})
+
+test('bash 工具结果：调用参数含受保护路径时整条结果替换', (t) => {
+  const body = 'alpha\nbeta\ngamma'
+  const fixture = makeFixture(t, { list: '@file:key.pem\n', files: { 'key.pem': body } })
+  const engine = createEngine(fixture, t)
+  const file = fixture.path('key.pem')
+  const command = `wc -l -c ${file}; echo "---"; od -c ${file} | head -5`
+  const call = {
+    role: 'assistant',
+    content: [{
+      type: 'tool-call',
+      id: 'call-bash',
+      name: 'bash',
+      arguments: JSON.stringify({ command, description: 'Inspect file structure' }),
+    }],
+  }
+  const rawOutput = `      3      17 ${file}\n---\n0000000   a   l   p   h   a  \\n   b   e   t   a`
+  const result = toolMessage(rawOutput, 'call-bash')
+  const input = { ...request('x'), messages: [call, result] }
+
+  const masked = engine.maskRequest(input)
+  assert.equal(masked.messages[1].content.length, 1)
+  assert.match(masked.messages[1].content[0].text, MARKER)
+  assert.equal(masked.messages[1].content[0].text.includes('alpha'), false)
+  assert.equal(result.content[0].text, rawOutput)
+  assert.equal(engine.restoreText(masked.messages[1].content[0].text), body)
+})
+
+test('bash 工具结果：结果文本含受保护路径时兜底替换', (t) => {
+  const body = 'alpha\nbeta'
+  const fixture = makeFixture(t, { list: '@file:key.pem\n', files: { 'key.pem': body } })
+  const engine = createEngine(fixture, t)
+  const rawOutput = `      2      11 ${fixture.path('key.pem')}\n---\n0000000   a   l   p   h   a`
+  const result = toolMessage(rawOutput, 'call-without-call-record')
+  const input = { ...request('x'), messages: [result] }
+  const masked = engine.maskRequest(input)
+  assert.match(masked.messages[0].content[0].text, MARKER)
+  assert.equal(masked.messages[0].content[0].text.includes('alpha'), false)
+  assert.equal(engine.restoreText(masked.messages[0].content[0].text), body)
+})
+
+test('bash 工具结果：无关路径/相似路径不误伤', (t) => {
+  const body = 'alpha'
+  const fixture = makeFixture(t, {
+    list: '@file:key.pem\n',
+    files: { 'key.pem': body, 'key.pem2': 'other' },
+  })
+  const engine = createEngine(fixture, t)
+  const rawOutput = `      1       1 ${fixture.path('key.pem2')}\n---\nnot protected`
+  const result = toolMessage(rawOutput, 'call-other')
+  const input = { ...request('x'), messages: [result] }
   assert.equal(engine.maskRequest(input), input)
 })

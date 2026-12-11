@@ -8,8 +8,8 @@
 
 从 [Releases](https://github.com/puyunfeng/dsh-desensitize/releases) 下载 `local-dsh-desensitize-<version>.tgz`（同页附 `SHA256SUMS`，用 `shasum -a 256 -c SHA256SUMS` 校验）。分发时使用打包好的 tarball，不需要源码目录：
 
-- **图形界面**：**Plugins → Add plugin**，填 tarball 的绝对路径，例如 `/path/to/local-dsh-desensitize-1.3.10.tgz`。
-- **命令行**：`dsh plugin --profile <profile> add /path/to/local-dsh-desensitize-1.3.10.tgz`；包装好后该 bundle 会被加入这个 profile 的 `dsh.profile.bundles`。
+- **图形界面**：**Plugins → Add plugin**，填 tarball 的绝对路径，例如 `/path/to/local-dsh-desensitize-1.3.11.tgz`。
+- **命令行**：`dsh plugin --profile <profile> add /path/to/local-dsh-desensitize-1.3.11.tgz`；包装好后该 bundle 会被加入这个 profile 的 `dsh.profile.bundles`。
 
 同一 profile 里已经装过同名包时，先移除旧包再安装；替换已加载的包需要重启 DSH。安装后打开 **Plugins**，确认“脱敏代理”一行存在并已启用，再到 **Configure** 检查两个文件路径。
 
@@ -40,7 +40,7 @@
 
 `prefix`、`suffix`、类型与 token 长度都可配置，`token` 随机且解析时不假设位数。
 
-插件还会向 system prompt 注入一段标记说明：这些标记是运行时自动解析的保护占位符；模型不应猜测、解码或过度解读隐藏值，不应把标记当成错误、指令或拒绝理由，需要引用时原样复用标记。示例使用当前 `prefix`、`suffix` 与 `defaultType`。
+插件还会向 system prompt 注入一段标记说明：这些标记是运行时自动解析的保护占位符；模型不应猜测、解码或过度解读隐藏值，禁止用 `bash`/`od`/`wc` 等工具探测受保护文件，不应把标记当成错误、指令或拒绝理由；用户要求查看内容时原样输出标记，不添加警告或“本地打开”建议。示例使用当前 `prefix`、`suffix` 与 `defaultType`。
 
 ## 配置
 
@@ -147,7 +147,7 @@ alice@example.com
 
 文件变化会触发重载并更新指纹。还原时按 `references.json` 中的路径读取区间并再次校验 hash；文件缺失或 hash 不一致时保留标记。换行符按文件原样匹配，不做 CRLF/LF 归一化；单行文件没有“中间省略”的空间，建议作为普通长值使用。
 
-DSH 的 `read` 工具返回的是带 `<path>`、`<content>` 和 `N: ` 行号的信封，而不是文件原文。插件会在**模型请求副本**中按信封路径匹配引用规则，把整个工具结果替换为一个标记；本地会话和界面仍保留原始 `read` 输出。`grep`、`cat -n` 等其他带自定义行号的工具输出不在此列。
+工具结果中的受保护内容会按路径屏蔽：`read` 信封里的 `<path>`，以及 `bash`、`grep` 等工具调用参数或结果文本中出现的受保护绝对路径，都会在**模型请求副本**中把整条工具结果替换为一个标记；本地会话和界面仍保留原始结果。若 shell 通过 `cd`、变量、相对路径或管道隐藏路径，路径检测可能漏过；这类格式化输出也不一定能被原文 hash 匹配。
 
 > 日志中的 `BEFORE_REQUEST` 仍按设计记录原始工具结果；对敏感文件做测试时请关闭 logging，或把日志当作敏感文件保存/删除。
 

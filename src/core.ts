@@ -1501,24 +1501,93 @@ export class Desensitizer {
     return undefined
   }
 
+  /** 路径出现在参数/结果文本中时，前后必须是边界，避免 `/x/ss` 命中 `/x/ss2`。 */
+  private containsProtectedPath(text: string, candidate: string): boolean {
+    if (text.length === 0 || candidate.length === 0) return false
+    const isPathChar = (char: string): boolean => /[A-Za-z0-9._~\/\\-]/.test(char)
+    let from = 0
+    for (;;) {
+      const index = text.indexOf(candidate, from)
+      if (index < 0) return false
+      const before = index === 0 ? '' : text[index - 1] ?? ''
+      const after = index + candidate.length >= text.length ? '' : text[index + candidate.length] ?? ''
+      if (!isPathChar(before) && !isPathChar(after)) return true
+      from = index + 1
+    }
+  }
+
+  /** 在一段工具参数或工具结果中查找 active 引用规则。 */
+  private referenceRuleForText(text: string): ReferenceRule | undefined {
+    for (const rule of this.activeReferenceRules) {
+      for (const candidate of rule.paths) {
+        if (this.containsProtectedPath(text, candidate)) return rule
+      }
+    }
+    return undefined
+  }
+
+  /** 预扫描助手 tool-call：参数里出现受保护路径的调用，其结果必须整体屏蔽。 */
+  private protectedToolCalls(messages: readonly LlmMessage[]): Map<string, ReferenceRule> {
+    const result = new Map<string, ReferenceRule>()
+    if (this.activeReferenceRules.length === 0) return result
+    for (const message of messages) {
+      if (message === null || typeof message !== 'object' || !Array.isArray(message.content)) continue
+      for (const block of message.content) {
+        if (
+          block.type !== 'tool-call' ||
+          typeof block.id !== 'string' ||
+          block.id.length === 0 ||
+          typeof block.arguments !== 'string'
+        ) {
+          continue
+        }
+        const rule = this.referenceRuleForText(block.arguments)
+        if (rule !== undefined) result.set(block.id, rule)
+      }
+    }
+    return result
+  }
+
+  /** 判断一条 tool 消息是否对应受保护文件/路径；命中时整条结果替换。 */
+  private toolResultRule(
+    message: LlmMessage,
+    protectedCalls?: ReadonlyMap<string, ReferenceRule>,
+  ): ReferenceRule | undefined {
+    if (message.role !== 'tool' || !Array.isArray(message.content)) return undefined
+    const callId = typeof message.toolCallId === 'string' ? message.toolCallId : undefined
+    if (callId !== undefined) {
+      const fromCall = protectedCalls?.get(callId)
+      if (fromCall !== undefined) return fromCall
+    }
+    for (const block of message.content) {
+      if (block.type !== 'text' || typeof block.text !== 'string') continue
+      const file = this.readEnvelopePath(block.text)
+      if (file !== undefined) {
+        const rule = this.referenceRuleForPath(file)
+        if (rule !== undefined) return rule
+      }
+      const rule = this.referenceRuleForText(block.text)
+      if (rule !== undefined) return rule
+    }
+    return undefined
+  }
+
   /** 脱敏一条消息；对未变化的冻结消息复用缓存。 */
-  maskMessage(message: LlmMessage): LlmMessage {
+  maskMessage(message: LlmMessage, protectedCalls?: ReadonlyMap<string, ReferenceRule>): LlmMessage {
     if (message === null || typeof message !== 'object' || !Array.isArray(message.content)) return message
     const cached = this.messageCache.get(message)
     if (cached !== undefined) return cached
+    // `read` 信封和 bash 等工具结果都可能携带受保护路径；命中时整条结果只留一个标记。
+    if (message.role === 'tool') {
+      const rule = this.toolResultRule(message, protectedCalls)
+      if (rule !== undefined) {
+        const result = { ...message, content: [{ type: 'text', text: this.maskReference(rule) }] }
+        this.messageCache.set(message, result)
+        return result
+      }
+    }
     let changed = false
     const content = message.content.map((block) => {
-      // `read` 工具会加行号和信封；按路径识别后整体替换为一个标记。
-      if (message.role === 'tool' && block.type === 'text' && typeof block.text === 'string') {
-        const file = this.readEnvelopePath(block.text)
-        if (file !== undefined) {
-          const rule = this.referenceRuleForPath(file)
-          if (rule !== undefined) {
-            changed = true
-            return { ...block, text: this.maskReference(rule) }
-          }
-        }
-      }
       const masked = this.maskBlock(block)
       if (masked !== block) changed = true
       return masked
@@ -1536,9 +1605,10 @@ export class Desensitizer {
       const request = options as LlmRequest
       let messages = request.messages
       if (Array.isArray(messages)) {
+        const protectedCalls = this.protectedToolCalls(messages)
         let changed = false
         const masked = messages.map((message) => {
-          const next = this.maskMessage(message)
+          const next = this.maskMessage(message, protectedCalls)
           if (next !== message) changed = true
           return next
         })
