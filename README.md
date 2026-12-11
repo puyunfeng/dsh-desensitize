@@ -8,8 +8,8 @@
 
 从 [Releases](https://github.com/puyunfeng/dsh-desensitize/releases) 下载 `local-dsh-desensitize-<version>.tgz`（同页附 `SHA256SUMS`，用 `shasum -a 256 -c SHA256SUMS` 校验）。分发时使用打包好的 tarball，不需要源码目录：
 
-- **图形界面**：**Plugins → Add plugin**，填 tarball 的绝对路径，例如 `/path/to/local-dsh-desensitize-1.3.7.tgz`。
-- **命令行**：`dsh plugin --profile <profile> add /path/to/local-dsh-desensitize-1.3.7.tgz`；包装好后该 bundle 会被加入这个 profile 的 `dsh.profile.bundles`。
+- **图形界面**：**Plugins → Add plugin**，填 tarball 的绝对路径，例如 `/path/to/local-dsh-desensitize-1.3.9.tgz`。
+- **命令行**：`dsh plugin --profile <profile> add /path/to/local-dsh-desensitize-1.3.9.tgz`；包装好后该 bundle 会被加入这个 profile 的 `dsh.profile.bundles`。
 
 同一 profile 里已经装过同名包时，先移除旧包再安装；替换已加载的包需要重启 DSH。安装后打开 **Plugins**，确认“脱敏代理”一行存在并已启用，再到 **Configure** 检查两个文件路径。
 
@@ -145,6 +145,10 @@ alice@example.com
 
 文件变化会触发重载并更新指纹。还原时按 `references.json` 中的路径读取区间并再次校验 hash；文件缺失或 hash 不一致时保留标记。换行符按文件原样匹配，不做 CRLF/LF 归一化；单行文件没有“中间省略”的空间，建议作为普通长值使用。
 
+DSH 的 `read` 工具返回的是带 `<path>`、`<content>` 和 `N: ` 行号的信封，而不是文件原文。插件会在**模型请求副本**中按信封路径匹配引用规则，把整个工具结果替换为一个标记；本地会话和界面仍保留原始 `read` 输出。`grep`、`cat -n` 等其他带自定义行号的工具输出不在此列。
+
+> 日志中的 `BEFORE_REQUEST` 仍按设计记录原始工具结果；对敏感文件做测试时请关闭 logging，或把日志当作敏感文件保存/删除。
+
 ### 映射文件
 
 ```json
@@ -209,7 +213,7 @@ npm run typecheck  # 只做类型检查，不写文件
 npm test           # 构建并运行 node:test 单元测试
 ```
 
-单元测试位于 `test/`，覆盖清单解析、`@file:` 指纹、注册碰撞升级、hash 校验、还原、惰性 mapping 与 `apply` 顺序。
+单元测试位于 `test/`，覆盖清单解析、`@file:` 指纹、注册碰撞升级、hash 校验、还原、`read` 工具信封、惰性 mapping 与 `apply` 顺序。
 
 `dist/client.js` 必须是 classic script：DSH 用 `<script src>` 直接加载它，因此该文件不能出现顶层 `import` / `export`。客户端由 `tsconfig.client.json` 单独编译，并通过 `src/client-globals.d.ts` 使用官方 React 类型而保持脚本形态。
 

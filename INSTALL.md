@@ -1,6 +1,6 @@
 # 脱敏代理（dsh-desensitize）安装说明
 
-`local-dsh-desensitize-1.3.7.tgz` 是可直接分发的 DSH 插件 bundle。从 1.3.5 起项目使用 TypeScript 编写，tarball 内是编译后的 `dist/`，其他客户端不需要源码目录，也不需要访问 npm registry。
+`local-dsh-desensitize-1.3.9.tgz` 是可直接分发的 DSH 插件 bundle。从 1.3.5 起项目使用 TypeScript 编写，tarball 内是编译后的 `dist/`，其他客户端不需要源码目录，也不需要访问 npm registry。
 
 ## 校验
 
@@ -8,7 +8,7 @@
 shasum -a 256 -c SHA256SUMS
 ```
 
-Windows 可使用 `certutil -hashfile local-dsh-desensitize-1.3.7.tgz SHA256` 后与 `SHA256SUMS` 对照。
+Windows 可使用 `certutil -hashfile local-dsh-desensitize-1.3.9.tgz SHA256` 后与 `SHA256SUMS` 对照。
 
 ## 环境要求
 
@@ -20,14 +20,14 @@ Windows 可使用 `certutil -hashfile local-dsh-desensitize-1.3.7.tgz SHA256` �
 
 1. 打开 DSH Web，进入 **Plugins**。
 2. 点 **Add plugin**，填入 tarball 的绝对路径，例如：
-   `/home/me/plugins/local-dsh-desensitize-1.3.7.tgz`
+   `/home/me/plugins/local-dsh-desensitize-1.3.9.tgz`
 3. 安装完成后列表里出现「脱敏代理」，点开该 bundle 的 **desensitize** 行 → **Configure**，确认两个文件路径。
 4. 如果安装前已存在旧版本，请先按下文「升级」移除旧包。
 
 ## 方式二：命令行
 
 ```sh
-dsh plugin --profile desktop add /home/me/plugins/local-dsh-desensitize-1.3.7.tgz
+dsh plugin --profile desktop add /home/me/plugins/local-dsh-desensitize-1.3.9.tgz
 ```
 
 `desktop` 是 Desktop 的 profile 名；Web 版通常用 `web`。`dsh plugin` 除了把包装进 profile，还会把该 bundle 写进 profile 的 `dsh.profile.bundles`。确认组合结果：
@@ -41,16 +41,16 @@ dsh --profile desktop --dump-config | grep -A3 '^# == @local/dsh-desensitize'
 
 DSH 正在运行时，新安装的 bundle 通常会在后续请求中加载；**替换或升级已加载的包需要重启 DSH**。
 
-## 升级（从 1.3.6 或更早版本）
+## 升级（从 1.3.8 或更早版本）
 
-1.3.7 沿用 `dist/` 包布局；请先移除旧包，再安装新包：
+1.3.9 沿用 `dist/` 包布局；请先移除旧包，再安装新包：
 
-- 图形界面：**Plugins** → 找到「脱敏代理」→ 移除；再用 **Add plugin** 安装 `local-dsh-desensitize-1.3.7.tgz`。
+- 图形界面：**Plugins** → 找到「脱敏代理」→ 移除；再用 **Add plugin** 安装 `local-dsh-desensitize-1.3.9.tgz`。
 - 命令行：
 
   ```sh
   dsh plugin --profile desktop remove @local/dsh-desensitize
-  dsh plugin --profile desktop add /home/me/plugins/local-dsh-desensitize-1.3.7.tgz
+  dsh plugin --profile desktop add /home/me/plugins/local-dsh-desensitize-1.3.9.tgz
   ```
 
 2. 重启 DSH（替换已加载的模块需要重启）。

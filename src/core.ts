@@ -1448,6 +1448,59 @@ export class Desensitizer {
     return block
   }
 
+  /**
+   * 从 `read` 工具的文件信封中提取路径。
+   *
+   * 只接受 `<path>…</path>\n<type>file</type>\n<content>…\n</content>`，
+   * 也就是 DSH `read` 工具的输出；其他工具结果不按路径匹配。
+   */
+  private readEnvelopePath(text: string): string | undefined {
+    const open = '<path>'
+    if (!text.startsWith(open)) return undefined
+    const pathEnd = text.indexOf('</path>', open.length)
+    if (pathEnd < 0) return undefined
+    const header = '\n<type>file</type>\n<content>\n'
+    const headerAt = pathEnd + '</path>'.length
+    if (!text.startsWith(header, headerAt)) return undefined
+    const contentStart = headerAt + header.length
+    const endMarker = '\n</content>'
+    if (!text.endsWith(endMarker) || text.length - endMarker.length < contentStart) return undefined
+    const file = text.slice(open.length, pathEnd)
+    if (file.length === 0 || file.includes('\n') || file.includes('\r')) return undefined
+    return file
+  }
+
+  /** 按路径查找当前 active 的引用规则；符号链接回退到 realpath。 */
+  private referenceRuleForPath(file: string): ReferenceRule | undefined {
+    let resolved: string
+    try {
+      resolved = path.resolve(file)
+    } catch {
+      return undefined
+    }
+    for (const rule of this.activeReferenceRules) {
+      for (const candidate of rule.paths) {
+        if (path.resolve(candidate) === resolved) return rule
+      }
+    }
+    let real: string
+    try {
+      real = fs.realpathSync(resolved)
+    } catch {
+      return undefined
+    }
+    for (const rule of this.activeReferenceRules) {
+      for (const candidate of rule.paths) {
+        try {
+          if (fs.realpathSync(path.resolve(candidate)) === real) return rule
+        } catch {
+          // 忽略不可读路径，继续比较其他路径。
+        }
+      }
+    }
+    return undefined
+  }
+
   /** 脱敏一条消息；对未变化的冻结消息复用缓存。 */
   maskMessage(message: LlmMessage): LlmMessage {
     if (message === null || typeof message !== 'object' || !Array.isArray(message.content)) return message
@@ -1455,6 +1508,17 @@ export class Desensitizer {
     if (cached !== undefined) return cached
     let changed = false
     const content = message.content.map((block) => {
+      // `read` 工具会加行号和信封；按路径识别后整体替换为一个标记。
+      if (message.role === 'tool' && block.type === 'text' && typeof block.text === 'string') {
+        const file = this.readEnvelopePath(block.text)
+        if (file !== undefined) {
+          const rule = this.referenceRuleForPath(file)
+          if (rule !== undefined) {
+            changed = true
+            return { ...block, text: this.maskReference(rule) }
+          }
+        }
+      }
       const masked = this.maskBlock(block)
       if (masked !== block) changed = true
       return masked

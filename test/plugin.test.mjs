@@ -102,3 +102,68 @@ test('apply: 脱敏先于其他 llm/stream 监听器，还原在最外层', asyn
   assert.equal(new Set(lines.map((line) => line.id)).size, 1)
   assert.equal(readJson(fixture.mappingPath).entries.length, 1)
 })
+
+
+test('apply: read 工具信封在 AFTER_REQUEST 日志中已被替换', async (t) => {
+  const body = 'alpha\nbeta'
+  const fixture = makeFixture(t, { list: '@file:key.pem\n', files: { 'key.pem': body } })
+  const logPath = fixture.path('desensitize.log')
+  const envelope = `<path>${fixture.path('key.pem')}</path>\n<type>file</type>\n<content>\n1: alpha\n2: beta\n\n(End of file - total 2 lines)\n</content>`
+
+  const llm = new FakeLlm()
+  const effects = []
+  const ctx = {
+    logger: quietLogger,
+    llm,
+    effect(callback) {
+      const dispose = callback()
+      effects.push(dispose)
+    },
+    on(event, listener, options) {
+      if (event !== 'llm/stream') return
+      if (options?.prepend === true) llm.listeners.unshift(listener)
+      else llm.listeners.push(listener)
+    },
+    inject() {},
+    get() {
+      return undefined
+    },
+    fiber: { entry: {} },
+  }
+  t.after(() => {
+    for (const dispose of effects.reverse()) {
+      if (typeof dispose === 'function') dispose()
+    }
+  })
+
+  apply(ctx, {
+    sensitiveListPath: fixture.sensitiveListPath,
+    mappingPath: fixture.mappingPath,
+    logging: true,
+    logPath,
+  })
+
+  const toolMessage = {
+    role: 'tool',
+    toolCallId: 'call-read',
+    source: { kind: 'tool', callId: 'call-read' },
+    content: [{ type: 'text', text: envelope }],
+  }
+  const stream = llm.streamWithRegistration({ ...request('ignored'), messages: [toolMessage] })
+  for await (const _chunk of stream) {
+    // 消费到结束，触发响应日志。
+  }
+
+  const adapterText = llm.adapterSeen[0].messages[0].content[0].text
+  assert.match(adapterText, /#脱敏#/)
+
+  const lines = fs.readFileSync(logPath, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  assert.deepEqual(lines.map((line) => line.tag), [
+    'BEFORE_REQUEST',
+    'AFTER_REQUEST',
+    'BEFORE_RESPONSE',
+    'AFTER_RESPONSE',
+  ])
+  assert.equal(lines[0].messages[0].content[0].text, envelope)
+  assert.match(lines[1].messages[0].content[0].text, /#脱敏#/)
+})
