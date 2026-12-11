@@ -48,9 +48,16 @@ test('apply: 脱敏先于其他 llm/stream 监听器，还原在最外层', asyn
   })
 
   const effects = []
+  const sections = []
   const ctx = {
     logger: quietLogger,
     llm,
+    systemPrompt: {
+      section(section) {
+        sections.push(section)
+        return () => {}
+      },
+    },
     effect(callback) {
       const dispose = callback()
       effects.push(dispose)
@@ -78,6 +85,13 @@ test('apply: 脱敏先于其他 llm/stream 监听器，还原在最外层', asyn
     logging: true,
     logPath,
   })
+
+  assert.equal(sections.length, 1)
+  assert.equal(sections[0].name, 'desensitize:sensitive-markers')
+  assert.equal(sections[0].order, 550)
+  assert.equal(sections[0].interpolate, false)
+  assert.match(sections[0].text, /Do not guess, decode, reconstruct/)
+  assert.match(sections[0].text, /#脱敏#/)
 
   const source = Object.freeze(request('pw hunter2'))
   const stream = llm.streamWithRegistration(source)
@@ -112,9 +126,16 @@ test('apply: read 工具信封在 AFTER_REQUEST 日志中已被替换', async (t
 
   const llm = new FakeLlm()
   const effects = []
+  const sections = []
   const ctx = {
     logger: quietLogger,
     llm,
+    systemPrompt: {
+      section(section) {
+        sections.push(section)
+        return () => {}
+      },
+    },
     effect(callback) {
       const dispose = callback()
       effects.push(dispose)
