@@ -13,9 +13,21 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomInt } from 'node:crypto'
+import {
+  MAX_PREFIX_LINES,
+  MAX_REFERENCE_CANDIDATES,
+  findReferenceMatches,
+  readFileRange,
+  referenceRange,
+  referenceSignature,
+  scanReferenceFile,
+} from './reference.js'
+import type { ReferenceRule } from './reference.js'
 
 const MAPPING_VERSION = 1
 const DEFAULT_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz'
+/** V8 单个正则字面量约 32K 上限；按此大小分块留足余量。 */
+const LITERAL_CHUNK_SIZE = 8192
 
 /** 新建敏感清单时写入的注释模板。 */
 const SENSITIVE_TEMPLATE = `# dsh-desensitize 敏感清单
@@ -115,6 +127,8 @@ const CONFIG_KEYS: ReadonlySet<string> = new Set([
 export interface SensitiveEntry {
   type: string
   value: string
+  /** `@file:` 引用；此时 value 为空，文件在 reload 时解析。 */
+  file?: string
 }
 
 /** 映射文件中的一条稳定标记。 */
@@ -129,6 +143,73 @@ export interface MappingEntry {
 export interface MappingFile {
   version: number
   entries: MappingEntry[]
+}
+
+/** 映射表中由 `@file:` 引用产生的 token 条目。 */
+export interface ReferenceTokenEntry {
+  type: string
+  token: string
+  marker: string
+  reference: ReferenceRule
+}
+
+/** 校验 sidecar 中的一条引用记录；插件私有格式，坏记录直接跳过。 */
+function parseReferenceRule(raw: unknown): ReferenceRule | undefined {
+  if (raw === null || typeof raw !== 'object') return undefined
+  const record = raw as Record<string, unknown>
+  if (!Array.isArray(record.paths) || record.paths.length === 0) return undefined
+  const paths = record.paths.filter((value): value is string => typeof value === 'string' && value.length > 0)
+  if (paths.length !== record.paths.length) return undefined
+  if (typeof record.type !== 'string' || record.type.length === 0) return undefined
+  const token = record.token === undefined || record.token === null
+    ? null
+    : typeof record.token === 'string' && record.token.length > 0 ? record.token : undefined
+  if (token === undefined) return undefined
+  if (typeof record.separator !== 'string' || record.separator.length === 0) return undefined
+  if (!Array.isArray(record.prefix) || record.prefix.length === 0) return undefined
+  const prefix = record.prefix.filter((value): value is string => typeof value === 'string')
+  if (prefix.length !== record.prefix.length) return undefined
+  if (!Number.isSafeInteger(record.prefixCount) || (record.prefixCount as number) < 1) return undefined
+  const prefixCount = Math.min(record.prefixCount as number, prefix.length)
+  if (!Array.isArray(record.suffix) || record.suffix.length === 0) return undefined
+  const suffix = record.suffix.filter((value): value is string => typeof value === 'string')
+  if (suffix.length !== record.suffix.length) return undefined
+  for (const field of ['fileHash', 'rangeHash'] as const) {
+    if (typeof record[field] !== 'string' || (record[field] as string).length === 0) return undefined
+  }
+  for (const field of ['startOffset', 'endOffset', 'chars', 'bytes'] as const) {
+    if (!Number.isSafeInteger(record[field]) || (record[field] as number) < 0) return undefined
+  }
+  if ((record.endOffset as number) <= (record.startOffset as number)) return undefined
+  const pathMeta: Record<string, { size: number; mtimeMs: number }> = {}
+  if (record.pathMeta !== undefined && record.pathMeta !== null) {
+    if (typeof record.pathMeta !== 'object') return undefined
+    for (const [key, value] of Object.entries(record.pathMeta as Record<string, unknown>)) {
+      if (value === null || typeof value !== 'object') return undefined
+      const meta = value as { size?: unknown; mtimeMs?: unknown }
+      if (!Number.isSafeInteger(meta.size) || typeof meta.mtimeMs !== 'number' || !Number.isFinite(meta.mtimeMs)) {
+        return undefined
+      }
+      pathMeta[key] = { size: meta.size as number, mtimeMs: meta.mtimeMs }
+    }
+  }
+  return {
+    paths,
+    type: record.type,
+    token,
+    separator: record.separator,
+    prefix,
+    prefixCount,
+    suffix,
+    fileHash: record.fileHash as string,
+    rangeHash: record.rangeHash as string,
+    startOffset: record.startOffset as number,
+    endOffset: record.endOffset as number,
+    chars: record.chars as number,
+    bytes: record.bytes as number,
+    pathMeta,
+    ...(record.mixedLineEndings === true ? { mixedLineEndings: true } : {}),
+  }
 }
 
 /** 模型消息中的一个内容块；只关心与脱敏有关的字段。 */
@@ -373,7 +454,25 @@ export function parseSensitiveList(
     if (trimmed.length === 0 || trimmed.startsWith('#')) continue
     const tab = line.indexOf('\t')
     const type = tab < 0 ? '' : line.slice(0, tab).trim()
-    const value = (tab < 0 ? line : line.slice(tab + 1)).trim()
+    let value = (tab < 0 ? line : line.slice(tab + 1)).trim()
+    if (value.startsWith('@@file:')) {
+      // 行首两个 @：按字面量处理，去掉一个 @。
+      value = value.slice(1)
+    } else if (value.startsWith('@file:')) {
+      const reference = value.slice('@file:'.length).trim()
+      if (reference.length === 0) {
+        warnings.push(`sensitive list line ${index + 1}: empty @file reference ignored`)
+        continue
+      }
+      const key = `file:${reference}`
+      if (seen.has(key)) {
+        warnings.push(`sensitive list line ${index + 1}: duplicate file reference ignored`)
+        continue
+      }
+      seen.add(key)
+      entries.push({ type, value: '', file: reference })
+      continue
+    }
     if (value.length === 0) continue
     if (seen.has(value)) {
       warnings.push(`sensitive list line ${index + 1}: duplicate value ignored`)
@@ -588,9 +687,25 @@ export class Desensitizer {
   mappingEntries: MappingEntry[] = []
   /** `真实内容 -> 映射条目`，用于脱敏。 */
   byValue = new Map<string, MappingEntry>()
-  /** `小写 token -> 映射条目`，用于还原。 */
-  byToken = new Map<string, MappingEntry>()
+  /** `小写 token -> 映射条目或引用条目`，用于还原。 */
+  byToken = new Map<string, MappingEntry | ReferenceTokenEntry>()
   regex: RegExp | null = null
+  /** 所有引用规则（含 inactive 的历史记录）。 */
+  referenceRules: ReferenceRule[] = []
+  /** 当前清单仍引用的规则，按开头锚点长度降序。 */
+  private activeReferenceRules: ReferenceRule[] = []
+  /** 当前清单引用的文件绝对路径。 */
+  private activeReferencePaths = new Set<string>()
+  /** 已注册 watch 的引用文件路径。 */
+  private watchedReferencePaths = new Set<string>()
+  /** 引用规则是否有未写回 sidecar 的变更。 */
+  private referencesDirty = false
+  /** 上次 sidecar 写入失败的文本，用于避免重复刷屏。 */
+  private referencesFailure = ''
+  /** 上次引用还原失败的文本，用于避免重复刷屏。 */
+  private referenceRestoreFailure = ''
+  /** 当前是否至少有一种匹配器（普通值或引用）。 */
+  private hasMatchers = false
   /** 弱引用缓存：同一份历史在每个映射版本下只计算一次。 */
   private messageCache = new WeakMap<LlmMessage, LlmMessage>()
   private reloadTimer: ReturnType<typeof setTimeout> | null = null
@@ -616,6 +731,11 @@ export class Desensitizer {
     this.logger = logger
   }
 
+  /** `references.json` 与 `mapping.json` 同目录。 */
+  private get referencesPath(): string {
+    return path.join(path.dirname(this.settings.mappingPath), 'references.json')
+  }
+
   /** 加载两个文件、建立脱敏索引，并开始监听修改。 */
   start(): void {
     this.ensureSensitiveFile()
@@ -629,6 +749,8 @@ export class Desensitizer {
       clearTimeout(this.reloadTimer)
       this.reloadTimer = null
     }
+    for (const file of this.watchedReferencePaths) fs.unwatchFile(file)
+    this.watchedReferencePaths.clear()
     if (!this.watching) return
     this.watching = false
     fs.unwatchFile(this.settings.sensitiveListPath)
@@ -699,14 +821,17 @@ export class Desensitizer {
     if (typeof this.reloadTimer.unref === 'function') this.reloadTimer.unref()
   }
 
-  /** 重新读取两个文件并重建全部派生索引。 */
+  /** 重新读取清单、映射与引用 sidecar，并重建全部派生索引。 */
   private reload(): void {
     const sensitiveText = fs.readFileSync(this.settings.sensitiveListPath, 'utf8')
     const { entries, warnings } = parseSensitiveList(sensitiveText, this.settings.defaultType)
     for (const warning of warnings) this.report('warn', warning)
+    const normalEntries = entries.filter((entry) => entry.file === undefined)
+    const fileEntries = entries.filter((entry) => entry.file !== undefined)
+
     const mapping = this.readMapping()
     const byValue = new Map<string, MappingEntry>()
-    const byToken = new Map<string, MappingEntry>()
+    const byToken = new Map<string, MappingEntry | ReferenceTokenEntry>()
     for (const entry of mapping.entries) {
       if (byValue.has(entry.value)) {
         this.report('warn', `mapping: duplicate value ignored for token ${entry.token}`)
@@ -718,20 +843,228 @@ export class Desensitizer {
     // 不在重载时分配 token：正在编辑的清单会产生大量中间内容，
     // 只有真正命中请求的字符串才写入映射文件。
     const sensitiveTypes = new Map<string, string>()
-    for (const entry of entries) sensitiveTypes.set(entry.value, entry.type)
+    for (const entry of normalEntries) sensitiveTypes.set(entry.value, entry.type)
+
+    const baseDir = path.dirname(this.settings.sensitiveListPath)
+    const activePaths = new Map<string, string>()
+    for (const entry of fileEntries) {
+      const reference = entry.file ?? ''
+      const resolved = resolveConfiguredPath(reference, baseDir)
+      if (resolved === '') throw new Error('desensitize: empty @file reference')
+      if (activePaths.has(resolved)) {
+        this.report('warn', `duplicate @file reference ignored: ${resolved}`)
+        continue
+      }
+      activePaths.set(resolved, entry.type)
+    }
+
+    const references = this.readReferences()
+    const rules = this.rebuildReferences(references, activePaths)
+    for (const rule of rules) {
+      if (rule.token !== null) byToken.set(rule.token.toLowerCase(), this.referenceTokenEntry(rule))
+    }
+
     this.mappingEntries = mapping.entries
     this.byValue = byValue
     this.byToken = byToken
     this.sensitiveTypes = sensitiveTypes
-    this.regex = this.buildRegex(entries)
+    this.referenceRules = rules
+    this.activeReferencePaths = new Set(activePaths.keys())
+    this.activeReferenceRules = rules
+      .filter((rule) => rule.paths.some((file) => this.activeReferencePaths.has(file)))
+      .sort((left, right) => this.referencePrefixLength(right) - this.referencePrefixLength(left))
+    this.regex = this.buildRegex(normalEntries)
+    this.hasMatchers = this.regex !== null || this.activeReferenceRules.length > 0
     this.messageCache = new WeakMap()
     this.enabled = true
+    this.syncReferenceWatchers(activePaths.keys())
+    this.commitReferences()
     const count = entries.length
     if (count !== this.entryCount) {
       this.entryCount = count
       if (count === 0) this.report('warn', 'sensitive list has no entries; nothing will be masked')
       else this.report('info', `loaded ${count} sensitive ${count === 1 ? 'literal' : 'literals'}`)
     }
+  }
+
+  /** 当前规则开头锚点的文本长度，用于匹配顺序。 */
+  private referencePrefixLength(rule: ReferenceRule): number {
+    const count = Math.max(1, Math.min(rule.prefixCount, rule.prefix.length))
+    return rule.prefix.slice(0, count).join(rule.separator).length
+  }
+
+  /** 引用 token 在 `byToken` 中的条目。 */
+  private referenceTokenEntry(rule: ReferenceRule): ReferenceTokenEntry {
+    const token = rule.token ?? ''
+    return {
+      type: rule.type,
+      token,
+      marker: this.renderMarker(rule.type, token),
+      reference: rule,
+    }
+  }
+
+  /**
+   * 建立/更新引用规则。新路径或内容变化的路径会重新注册；
+   * 未变化的路径按 pathMeta 复用已有记录。
+   */
+  private rebuildReferences(previous: ReferenceRule[], activePaths: Map<string, string>): ReferenceRule[] {
+    const rules = previous
+    for (const [file, type] of activePaths) {
+      const stat = fs.statSync(file)
+      const owner = rules.find((rule) => rule.paths.includes(file))
+      if (owner !== undefined) {
+        const meta = owner.pathMeta[file]
+        if (meta !== undefined && meta.size === stat.size && meta.mtimeMs === stat.mtimeMs) {
+          if (type.length > 0 && type !== owner.type) {
+            this.report('warn', `@file ${file}: type "${type}" differs from existing "${owner.type}"; keeping existing`)
+          }
+          continue
+        }
+        owner.paths = owner.paths.filter((candidate) => candidate !== file)
+        delete owner.pathMeta[file]
+        this.referencesDirty = true
+      }
+      this.registerReference(file, type, stat, rules)
+    }
+    const next = rules.filter((rule) => rule.paths.length > 0)
+    if (next.length !== rules.length) this.referencesDirty = true
+    return next
+  }
+
+  /**
+   * 注册一个引用文件。初始规则是首行 + 末行；只有同一规则已存在、
+   * 且区间 hash 不一致时，才增加开头行数并重新比较。
+   */
+  private registerReference(file: string, type: string, stat: fs.Stats, rules: ReferenceRule[]): void {
+    const scan = scanReferenceFile(file)
+    if (scan.mixedLineEndings) this.report('warn', `@file ${file}: mixed line endings; matching keeps raw bytes`)
+    const sameContent = rules.find((rule) => rule.fileHash === scan.fileHash)
+    if (sameContent !== undefined) {
+      if (type.length > 0 && sameContent.type !== type) {
+        this.report('warn', `@file ${file}: type "${type}" differs from existing "${sameContent.type}"; keeping existing`)
+      }
+      if (!sameContent.paths.includes(file)) sameContent.paths.push(file)
+      sameContent.pathMeta[file] = { size: stat.size, mtimeMs: stat.mtimeMs }
+      this.referencesDirty = true
+      return
+    }
+    const maxCount = Math.max(1, Math.min(MAX_PREFIX_LINES, scan.prefix.length))
+    const resolvedType = type.length > 0
+      ? type
+      : classifyType(scan.prefix[0] ?? '', this.settings.defaultType)
+    const range = referenceRange(file, scan)
+    let count = 1
+    for (;;) {
+      const clamped = Math.min(count, maxCount)
+      const signature = referenceSignature(scan.separator, scan.prefix, scan.suffix, clamped)
+      const peers = rules.filter((rule) => {
+        const ruleCount = Math.max(1, Math.min(rule.prefixCount, rule.prefix.length))
+        return ruleCount === clamped
+          && referenceSignature(rule.separator, rule.prefix, rule.suffix, ruleCount) === signature
+      })
+      const same = peers.find((rule) => rule.rangeHash === range.rangeHash)
+      if (same !== undefined) {
+        if (type.length > 0 && same.type !== type) {
+          this.report('warn', `@file ${file}: type "${type}" differs from existing "${same.type}"; keeping existing`)
+        }
+        if (!same.paths.includes(file)) same.paths.push(file)
+        same.pathMeta[file] = { size: stat.size, mtimeMs: stat.mtimeMs }
+        this.referencesDirty = true
+        return
+      }
+      if (peers.length > 0 && clamped < maxCount) {
+        count = clamped + 1
+        continue
+      }
+      const rule: ReferenceRule = {
+        paths: [file],
+        type: resolvedType,
+        token: null,
+        separator: scan.separator,
+        prefix: scan.prefix,
+        prefixCount: clamped,
+        suffix: scan.suffix,
+        fileHash: scan.fileHash,
+        rangeHash: range.rangeHash,
+        startOffset: range.startOffset,
+        endOffset: range.endOffset,
+        chars: range.chars,
+        bytes: range.bytes,
+        pathMeta: { [file]: { size: stat.size, mtimeMs: stat.mtimeMs } },
+        ...(scan.mixedLineEndings ? { mixedLineEndings: true } : {}),
+      }
+      rules.push(rule)
+      this.referencesDirty = true
+      if (peers.length > 0) {
+        this.report('warn', `@file ${file}: rule still collides after ${clamped} prefix lines; hash will disambiguate`)
+      }
+      return
+    }
+  }
+
+  /** 读取 `references.json`；损坏时告警并重建。 */
+  private readReferences(): ReferenceRule[] {
+    const file = this.referencesPath
+    if (!fs.existsSync(file)) return []
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown
+    } catch (error) {
+      this.report('warn', `references file ${file} is unreadable (${String(error)}); rebuilding`)
+      return []
+    }
+    if (parsed === null || typeof parsed !== 'object' || !Array.isArray((parsed as { references?: unknown }).references)) {
+      this.report('warn', `references file ${file} must be an object with a "references" array; rebuilding`)
+      return []
+    }
+    const rules: ReferenceRule[] = []
+    for (const [index, raw] of (parsed as { references: unknown[] }).references.entries()) {
+      const rule = parseReferenceRule(raw)
+      if (rule === undefined) {
+        this.report('warn', `references entry ${index + 1} ignored: invalid shape`)
+        continue
+      }
+      rules.push(rule)
+    }
+    return rules
+  }
+
+  /** 原子写回 `references.json`；失败只告警，规则仍留在内存。 */
+  private commitReferences(): void {
+    if (!this.referencesDirty) return
+    const file = this.referencesPath
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+      const body = `${JSON.stringify({ version: 1, references: this.referenceRules }, null, 2)}\n`
+      const temporary = `${file}.${process.pid}.tmp`
+      fs.writeFileSync(temporary, body, { encoding: 'utf8', mode: 0o600 })
+      fs.renameSync(temporary, file)
+      fs.chmodSync(file, 0o600)
+      this.referencesDirty = false
+      this.referencesFailure = ''
+    } catch (error) {
+      const text = String(error)
+      if (this.referencesFailure !== text) {
+        this.referencesFailure = text
+        this.report('warn', `references write failed (${file}): ${text}`)
+      }
+    }
+  }
+
+  /** 只监听当前清单引用到的文件；移除的引用取消监听。 */
+  private syncReferenceWatchers(files: Iterable<string>): void {
+    const next = new Set(files)
+    const interval = Math.max(200, this.settings.reloadIntervalMs)
+    for (const file of this.watchedReferencePaths) {
+      if (!next.has(file)) fs.unwatchFile(file)
+    }
+    for (const file of next) {
+      if (!this.watchedReferencePaths.has(file)) {
+        fs.watchFile(file, { interval, persistent: false }, () => this.scheduleReload())
+      }
+    }
+    this.watchedReferencePaths = next
   }
 
   /** 读取映射文件；已有文件无法读取时直接报错。 */
@@ -795,7 +1128,7 @@ export class Desensitizer {
   }
 
   /** 生成一个未被现有标记使用的 token。 */
-  private createEntry(type: string, value: string, byToken: Map<string, MappingEntry>): MappingEntry {
+  private createEntry(type: string, value: string, byToken: Map<string, MappingEntry | ReferenceTokenEntry>): MappingEntry {
     const { tokenAlphabet, tokenLength } = this.settings
     let token: string
     do {
@@ -839,13 +1172,21 @@ export class Desensitizer {
     return `${this.settings.prefix}${type}-${token}${this.settings.suffix}`
   }
 
-  /** 用当前敏感清单构建“最长优先”的字面量正则。 */
+  /** 用当前敏感清单构建“最长优先”的字面量正则；超长值分块以绕开 V8 单字面量上限。 */
   private buildRegex(entries: readonly SensitiveEntry[]): RegExp | null {
     if (entries.length === 0) return null
+    const escape = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const values = [...entries]
       .map((entry) => entry.value)
       .sort((left, right) => right.length - left.length)
-      .map((value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .map((value) => {
+        if (value.length <= LITERAL_CHUNK_SIZE) return escape(value)
+        const chunks: string[] = []
+        for (let index = 0; index < value.length; index += LITERAL_CHUNK_SIZE) {
+          chunks.push(`(?:${escape(value.slice(index, index + LITERAL_CHUNK_SIZE))})`)
+        }
+        return chunks.join('')
+      })
     return new RegExp(values.join('|'), 'g')
   }
 
@@ -984,25 +1325,96 @@ export class Desensitizer {
 
   /** 对一个字符串脱敏；已处于标记内部的文本会跳过。 */
   maskText(text: string): string {
-    if (this.regex === null || typeof text !== 'string' || text.length === 0) return text
+    if (!this.hasMatchers || typeof text !== 'string' || text.length === 0) return text
+    const withReferences = this.maskReferences(text)
+    return this.replaceOutsideMarkers(withReferences, (segment) => this.maskNormalSegment(segment))
+  }
+
+  /** 只对标记之外的片段应用回调。 */
+  private replaceOutsideMarkers(text: string, replace: (segment: string) => string): string {
     const { prefix, suffix } = this.settings
-    if (!text.includes(prefix)) return text.replace(this.regex, this.maskMatch)
+    if (!text.includes(prefix)) return replace(text)
     let out = ''
     let index = 0
     for (;;) {
       const start = text.indexOf(prefix, index)
-      if (start < 0) return out + text.slice(index).replace(this.regex, this.maskMatch)
-      out += text.slice(index, start).replace(this.regex, this.maskMatch)
+      if (start < 0) return out + replace(text.slice(index))
+      out += replace(text.slice(index, start))
       const end = text.indexOf(suffix, start + prefix.length)
-      if (end < 0) return out + text.slice(start).replace(this.regex, this.maskMatch)
+      if (end < 0) return out + replace(text.slice(start))
       out += text.slice(start, end + suffix.length)
       index = end + suffix.length
     }
   }
 
+  /** 普通清单值的替换（引用标记已在外部插入，会被跳过）。 */
+  private maskNormalSegment(segment: string): string {
+    if (this.regex === null || segment.length === 0) return segment
+    return segment.replace(this.regex, this.maskMatch)
+  }
+
+  /** 先处理 `@file:` 引用，再回到普通清单值。 */
+  private maskReferences(text: string): string {
+    if (this.activeReferenceRules.length === 0) return text
+    return this.replaceOutsideMarkers(text, (segment) => this.maskReferenceSegment(segment))
+  }
+
+  /** 在一个非标记片段中查找并替换所有引用候选。 */
+  private maskReferenceSegment(segment: string): string {
+    if (segment.length === 0) return segment
+    const candidates: Array<{ start: number; end: number; rule: ReferenceRule }> = []
+    for (const rule of this.activeReferenceRules) {
+      for (const span of findReferenceMatches(segment, rule, MAX_REFERENCE_CANDIDATES)) {
+        candidates.push({ start: span.start, end: span.end, rule })
+      }
+    }
+    if (candidates.length === 0) return segment
+    candidates.sort((left, right) => left.start - right.start || (right.end - right.start) - (left.end - left.start))
+    let out = ''
+    let cursor = 0
+    for (const candidate of candidates) {
+      if (candidate.start < cursor) continue
+      out += segment.slice(cursor, candidate.start) + this.maskReference(candidate.rule)
+      cursor = candidate.end
+    }
+    return out + segment.slice(cursor)
+  }
+
+  /** 引用命中后分配/复用 token，并返回标记。 */
+  private maskReference(rule: ReferenceRule): string {
+    if (rule.token === null) {
+      const entry = this.createEntry(rule.type, '', this.byToken)
+      rule.token = entry.token
+      this.byToken.set(entry.token.toLowerCase(), this.referenceTokenEntry(rule))
+      this.referencesDirty = true
+    }
+    return this.renderMarker(rule.type, rule.token)
+  }
+
+  /** 还原引用标记：按路径读取区间并校验 hash；失败保持标记。 */
+  private readReferenceValue(rule: ReferenceRule): string | undefined {
+    for (const file of rule.paths) {
+      try {
+        const range = readFileRange(file, rule.startOffset, rule.endOffset)
+        if (range.hash === rule.rangeHash) {
+          this.referenceRestoreFailure = ''
+          return range.text
+        }
+      } catch {
+        // 尝试下一个路径。
+      }
+    }
+    const message = `reference unavailable or changed; leaving marker for ${rule.paths[0] ?? 'unknown file'}`
+    if (this.referenceRestoreFailure !== message) {
+      this.referenceRestoreFailure = message
+      this.report('warn', message)
+    }
+    return undefined
+  }
+
   /** 脱敏工具调用参数 JSON，不改变其结构。 */
   maskToolArguments(raw: string): string {
-    if (this.regex === null || typeof raw !== 'string' || (!raw.includes('{') && !raw.includes('['))) {
+    if (!this.hasMatchers || typeof raw !== 'string' || (!raw.includes('{') && !raw.includes('['))) {
       return this.maskText(raw)
     }
     let parsed: unknown
@@ -1054,7 +1466,7 @@ export class Desensitizer {
 
   /** 脱敏请求中的消息与一次性 system 提示词，保留其他字段。 */
   maskRequest<T extends object>(options: T): T {
-    if (!this.enabled || this.regex === null) return options
+    if (!this.enabled || !this.hasMatchers) return options
     if (options === null || typeof options !== 'object') return options
     try {
       const request = options as LlmRequest
@@ -1074,6 +1486,7 @@ export class Desensitizer {
       return { ...options, messages, ...(system === request.system ? {} : { system }) } as T
     } finally {
       this.commitMapping()
+      this.commitReferences()
     }
   }
 
@@ -1082,7 +1495,11 @@ export class Desensitizer {
     const separator = body.lastIndexOf('-')
     if (separator < 0) return undefined
     const token = body.slice(separator + 1).trim().toLowerCase()
-    return token.length === 0 ? undefined : this.byToken.get(token)?.value
+    if (token.length === 0) return undefined
+    const entry = this.byToken.get(token)
+    if (entry === undefined) return undefined
+    if ('reference' in entry) return this.readReferenceValue(entry.reference)
+    return entry.value
   }
 
   /**

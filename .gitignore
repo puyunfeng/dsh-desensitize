@@ -13,5 +13,6 @@ dist/
 *.tmp
 sensitive.txt
 mapping.json
+references.json
 desensitize.log
 logs/

@@ -1,0 +1,104 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import { apply } from '../dist/index.js'
+import { makeFixture, quietLogger, readJson, request, textOf } from './helpers.mjs'
+
+/** 模拟 LlmRuntime 的 llm/stream waterfall，并记录适配器收到的请求。 */
+class FakeLlm {
+  constructor() {
+    this.listeners = []
+    this.adapterSeen = []
+  }
+
+  streamWithRegistration(options, prepared) {
+    const callbacks = [...this.listeners]
+    const inner = () => this.adapterStream(options, prepared)
+    const dispatch = () => {
+      const callback = callbacks.shift()
+      return callback === undefined ? inner() : callback(options, dispatch)
+    }
+    return dispatch()
+  }
+
+  adapterStream(options) {
+    this.adapterSeen.push(options)
+    return (async function* () {
+      yield { type: 'text-delta', index: 0, text: 'echo #脱敏#密码-tok1abc-#脱敏#!' }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: 'echo #脱敏#密码-tok1abc-#脱敏#!' } }
+      yield { type: 'finish', reason: 'stop' }
+    })()
+  }
+}
+
+test('apply: 脱敏先于其他 llm/stream 监听器，还原在最外层', async (t) => {
+  const fixture = makeFixture(t, { list: '密码\thunter2\n' })
+  fs.writeFileSync(
+    fixture.mappingPath,
+    JSON.stringify({ version: 1, entries: [{ type: '密码', token: 'tok1abc', value: 'hunter2' }] }),
+  )
+  const logPath = fixture.path('desensitize.log')
+
+  const llm = new FakeLlm()
+  const observed = []
+  // 模拟另一个先注册（非 prepend）的插件。
+  llm.listeners.push((options, next) => {
+    observed.push(options)
+    return next()
+  })
+
+  const effects = []
+  const ctx = {
+    logger: quietLogger,
+    llm,
+    effect(callback) {
+      const dispose = callback()
+      effects.push(dispose)
+    },
+    on(event, listener, options) {
+      if (event !== 'llm/stream') return
+      if (options?.prepend === true) llm.listeners.unshift(listener)
+      else llm.listeners.push(listener)
+    },
+    inject() {},
+    get() {
+      return undefined
+    },
+    fiber: { entry: {} },
+  }
+  t.after(() => {
+    for (const dispose of effects.reverse()) {
+      if (typeof dispose === 'function') dispose()
+    }
+  })
+
+  apply(ctx, {
+    sensitiveListPath: fixture.sensitiveListPath,
+    mappingPath: fixture.mappingPath,
+    logging: true,
+    logPath,
+  })
+
+  const source = Object.freeze(request('pw hunter2'))
+  const stream = llm.streamWithRegistration(source)
+  assert.equal(textOf(observed[0]), 'pw #脱敏#密码-tok1abc-#脱敏#')
+  assert.equal(textOf(llm.adapterSeen[0]), 'pw #脱敏#密码-tok1abc-#脱敏#')
+  assert.equal(textOf(source), 'pw hunter2')
+
+  const chunks = []
+  for await (const chunk of stream) chunks.push(chunk)
+  assert.equal(chunks[0].text, 'echo hunter2!')
+
+  const lines = fs.readFileSync(logPath, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  assert.deepEqual(lines.map((line) => line.tag), [
+    'BEFORE_REQUEST',
+    'AFTER_REQUEST',
+    'BEFORE_RESPONSE',
+    'AFTER_RESPONSE',
+  ])
+  assert.equal(lines[0].messages[0].content[0].text, 'pw hunter2')
+  assert.equal(lines[1].messages[0].content[0].text, 'pw #脱敏#密码-tok1abc-#脱敏#')
+  assert.equal(lines[3].output.text, 'echo hunter2!')
+  assert.equal(new Set(lines.map((line) => line.id)).size, 1)
+  assert.equal(readJson(fixture.mappingPath).entries.length, 1)
+})

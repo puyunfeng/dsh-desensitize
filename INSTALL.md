@@ -61,6 +61,7 @@ DSH 正在运行时，新安装的 bundle 通常会在后续请求中加载；**
 
 - 第一次加载时，插件会自动创建 `$DSH_HOME/desensitize/sensitive.txt`（只含注释的空模板）。把必须替换的字符串一行一个写进去，约 1 秒后生效。
 - 映射文件 `$DSH_HOME/desensitize/mapping.json` 在第一次命中敏感字符串时创建，权限 `0600`；它含明文真实内容，不要分享或提交到版本库。
+- 使用 `@file:<路径>` 引用多行/超大敏感文件时，插件会在同目录生成 `references.json`，只保存首尾行指纹与 hash（不保存文件全文），同样为 `0600`。
 - 两个路径都可在 **Plugins → 脱敏代理 → desensitize → Configure** 中修改；日志开关与日志路径也在同一页。
 - 开启日志后，每次模型调用写四行 JSONL：`BEFORE_REQUEST`、`AFTER_REQUEST`、`BEFORE_RESPONSE`、`AFTER_RESPONSE`。完整配置项、日志格式与限制见包内 `README.md`。
 
@@ -71,6 +72,7 @@ package/package.json            bundle 清单（exports 指向 dist/，dsh.bundl
 package/cordis.patch.yml        Host 插件行：id desensitize
 package/dist/index.js           Host 入口：请求脱敏、响应还原、日志路由
 package/dist/core.js            脱敏核心逻辑
+package/dist/reference.js       @file 引用指纹与 hash 匹配
 package/dist/client.js          Web 端配置页（classic script，由 DSH 直接加载）
 package/dist/core.d.ts          类型声明
 package/dist/index.d.ts         类型声明
